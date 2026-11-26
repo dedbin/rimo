@@ -66,7 +66,7 @@ export function createGraphSettings(): GraphSettings {
   };
 }
 
-export function sortedGraphExpressions(graph: GraphSettings): [string, GraphExpression][] {
+export function sortedGraphExpressions(graph: Pick<GraphSettings, "expressions">): [string, GraphExpression][] {
   return Object.entries(graph.expressions).sort(([leftId, left], [rightId, right]) =>
     left.order - right.order || (leftId < rightId ? -1 : leftId > rightId ? 1 : 0));
 }

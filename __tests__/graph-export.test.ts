@@ -87,6 +87,21 @@ describe("graph vector PDF output", () => {
     expect(html).not.toContain('<img src=x onerror="alert(1)">');
   });
 
+  it("keeps LaTeX poles, parameterized implicit shading and points in the printed vector graph", () => {
+    const graph = graphFixture();
+    graph.graph.expressions.curve_0.formula = String.raw`y=\frac{1}{\left|x-0.01\right|}`;
+    graph.graph.expressions.curve_1.formula = "x^2+y^2<a^2";
+    graph.graph.expressions.curve_2.formula = String.raw`(0,\sqrt[3]{-8})`;
+    graph.graph.expressions.curve_3.formula = "a = 2";
+    const html = renderPdfHtml(parsePdfJob(jobFor([graph])), "");
+    withMarkup(html, (document) => {
+      expect(document.querySelectorAll("[data-graph-expression]")).toHaveLength(3);
+      expect(document.querySelectorAll('[data-graph-expression="curve_0"] > path')).toHaveLength(2);
+      expect(document.querySelector('[data-graph-expression="curve_1"] [data-graph-shading]')).not.toBeNull();
+      expect(document.querySelector('[data-graph-expression="curve_2"] circle')).not.toBeNull();
+    });
+  });
+
   it("bounds mathematical render resolution while preserving a large block's printed rectangle", () => {
     const graph = { ...graphFixture(1), width: 1920, height: 1440 };
     const job = parsePdfJob(jobFor([graph]));
@@ -144,6 +159,7 @@ describe("graph archive compatibility", () => {
       graph.graph.viewport = { xMin: -12, xMax: 4, yMin: -2, yMax: 10 };
       graph.graph.showGrid = false;
       graph.graph.expressions.curve_1.visible = false;
+      graph.graph.expressions.curve_2.formula = String.raw`y<\sqrt[3]{x}\left\{x>0\right\}`;
       const [id] = board.insert([graph]);
       const portable = JSON.parse(portableBoard(document).toString("utf8")) as { layers: Record<string, GraphLayer> };
       expect(portable.layers[id]).toEqual(graph);
