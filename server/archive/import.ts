@@ -57,11 +57,11 @@ export async function importBoardArchive(request: Request, ownerId: string): Pro
     }
     if (archive.assets.length) {
       const assets = archive.assets;
-      await job.client.query(`INSERT INTO assets(id, board_id, uploaded_by, storage_key, sha256, mime_type, byte_size, width, height)
-        SELECT * FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::bigint[], $8::integer[], $9::integer[])`, [
+      await job.client.query(`INSERT INTO assets(id, board_id, uploaded_by, storage_key, sha256, mime_type, byte_size, width, height, page_count)
+        SELECT * FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::bigint[], $8::integer[], $9::integer[], $10::integer[])`, [
         assets.map((asset) => asset.id), assets.map(() => id), assets.map(() => ownerId),
-        assets.map((asset) => asset.storageKey), assets.map((asset) => asset.sha256), assets.map(() => "image/webp"),
-        assets.map((asset) => asset.bytes), assets.map((asset) => asset.width), assets.map((asset) => asset.height),
+        assets.map((asset) => asset.storageKey), assets.map((asset) => asset.sha256), assets.map((asset) => asset.mimeType),
+        assets.map((asset) => asset.bytes), assets.map((asset) => asset.width), assets.map((asset) => asset.height), assets.map((asset) => asset.pageCount),
       ]);
     }
     await assertDocumentQuota(job.client, id, archive.state.byteLength);

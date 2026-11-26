@@ -6,21 +6,31 @@ import * as Y from "yjs";
 
 import { validateDocument, validateLegacyDocument } from "../../collaboration-server/document";
 import { DEFAULT_LIMITS } from "../../collaboration-server/types";
+import { PDF_PRESENTATION_TYPE } from "../../lib/board/presentations";
 import { requireBoardAccess } from "../access";
 import { resolveStoragePath } from "../asset-storage";
 import { HttpError } from "../http-error";
 
-import { ARCHIVE_FORMAT, ARCHIVE_VERSION, invalidArchive, MAX_ARCHIVE_ASSETS, MAX_MANIFEST_BYTES, sha256 } from "./format";
+import { ARCHIVE_FORMAT, ARCHIVE_VERSION, invalidArchive, MAX_ARCHIVE_ASSETS, MAX_MANIFEST_BYTES, PDF_ARCHIVE_VERSION, sha256 } from "./format";
 import type { ArchiveAsset, ArchiveManifest } from "./format";
 import { acquireArchiveJob } from "./job";
-import { portableBoard, referencedAssets } from "./portable";
+import { assertArchiveAssets, portableBoard } from "./portable";
 import { createArchiveWorkspace, removeArchiveWorkspace } from "./workspace";
 import { buildArchiveZip } from "./zip";
 import type { ZipSource } from "./zip";
 
 interface ExportAssetRow {
   id: string; storage_key: string; sha256: string; byte_size: string;
-  width: number; height: number; mime_type: string;
+  width: number; height: number; mime_type: string; page_count: number | null;
+}
+
+function describeAsset(asset: ExportAssetRow): ArchiveAsset {
+  const base = { id: asset.id, bytes: Number(asset.byte_size), sha256: asset.sha256, width: asset.width, height: asset.height };
+  if (asset.mime_type === PDF_PRESENTATION_TYPE && asset.page_count !== null) {
+    return { ...base, path: `assets/${asset.id}.pdf`, mimeType: asset.mime_type, pageCount: asset.page_count };
+  }
+  if (asset.mime_type !== "image/webp") throw invalidArchive("Формат файла не поддерживается архивом.");
+  return { ...base, path: `assets/${asset.id}.webp`, mimeType: asset.mime_type };
 }
 
 export async function exportBoardArchive(boardId: string, ownerId: string, signal: AbortSignal, minimumRevision = 0): Promise<Response> {
@@ -54,25 +64,19 @@ export async function exportBoardArchive(boardId: string, ownerId: string, signa
     if (document.getMap("meta").get("schemaVersion") === 1) validateLegacyDocument(document, DEFAULT_LIMITS);
     else validateDocument(document, DEFAULT_LIMITS);
     const assets = await job.client.query<ExportAssetRow>("SELECT * FROM assets WHERE board_id = $1 ORDER BY id", [boardId]);
-    if (assets.rows.length > MAX_ARCHIVE_ASSETS) throw invalidArchive("На доске слишком много изображений для одного архива.");
-    const descriptors = assets.rows.map((asset): ArchiveAsset => {
-      if (asset.mime_type !== "image/webp") throw invalidArchive("Формат изображения не поддерживается архивом.");
-      return {
-        id: asset.id, path: `assets/${asset.id}.webp`, bytes: Number(asset.byte_size), sha256: asset.sha256,
-        mimeType: "image/webp", width: asset.width, height: asset.height,
-      };
-    });
-    const available = new Set(descriptors.map((asset) => asset.id));
-    if ([...referencedAssets(document)].some((id) => !available.has(id))) throw invalidArchive("Не удалось найти все изображения доски.");
+    if (assets.rows.length > MAX_ARCHIVE_ASSETS) throw invalidArchive("На доске слишком много файлов для одного архива.");
+    const descriptors = assets.rows.map(describeAsset);
+    assertArchiveAssets(document, descriptors);
     const portable = portableBoard(document);
     const manifest: ArchiveManifest = {
-      format: ARCHIVE_FORMAT, version: ARCHIVE_VERSION, createdAt: new Date().toISOString(),
+      format: ARCHIVE_FORMAT, createdAt: new Date().toISOString(),
+      version: descriptors.some((asset) => asset.mimeType === PDF_PRESENTATION_TYPE) ? PDF_ARCHIVE_VERSION : ARCHIVE_VERSION,
       board: { title: board.rows[0].title, schemaVersion: Number(document.getMap("meta").get("schemaVersion")), revision: Number(current.revision) },
       document: { path: "board.yjs", bytes: current.state.byteLength, sha256: sha256(current.state) },
       portable: { path: "board.json", bytes: portable.byteLength, sha256: sha256(portable) }, assets: descriptors,
     };
     const metadata = Buffer.from(JSON.stringify(manifest), "utf8");
-    if (metadata.byteLength > MAX_MANIFEST_BYTES) throw invalidArchive("Список изображений слишком большой.");
+    if (metadata.byteLength > MAX_MANIFEST_BYTES) throw invalidArchive("Список файлов доски слишком большой.");
     const sources: ZipSource[] = [
       { path: "manifest.json", source: metadata, bytes: metadata.byteLength, sha256: sha256(metadata) },
       { ...manifest.document, source: current.state }, { ...manifest.portable, source: portable },

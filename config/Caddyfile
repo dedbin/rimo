@@ -6,6 +6,16 @@
         }
         reverse_proxy app:3000
     }
+    @presentation_upload {
+        method POST
+        path_regexp presentation_upload ^/api/boards/[^/]+/presentations$
+    }
+    handle @presentation_upload {
+        request_body {
+            max_size 30MiB
+        }
+        reverse_proxy app:3000
+    }
     handle /collaboration* {
         reverse_proxy collaboration:1234
     }

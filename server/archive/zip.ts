@@ -8,6 +8,7 @@ import * as yauzl from "yauzl";
 import { ZipFile } from "yazl";
 
 import { DEFAULT_LIMITS } from "../../collaboration-server/types";
+import { MAX_PDF_PRESENTATION_BYTES } from "../../lib/board/presentations";
 import { getServerConfig } from "../config";
 
 import {
@@ -26,6 +27,7 @@ function entryLimit(name: string): number {
   if (name === "board.yjs") return DEFAULT_LIMITS.maxDocumentBytes;
   if (name === "board.json") return MAX_PORTABLE_BYTES;
   if (/^assets\/[a-f0-9-]{36}\.webp$/.test(name)) return getServerConfig().maxUploadBytes;
+  if (/^assets\/[a-f0-9-]{36}\.pdf$/.test(name)) return MAX_PDF_PRESENTATION_BYTES;
   throw invalidArchive("В архиве есть посторонний файл.");
 }
 

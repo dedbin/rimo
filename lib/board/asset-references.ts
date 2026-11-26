@@ -11,6 +11,6 @@ export function boardImageAssetId(source: unknown): string | null {
 
 export function layerAssetSources(layer: Layer): readonly string[] {
   if (layer.type === LayerType.Image) return [layer.src];
-  if (layer.type === LayerType.Presentation) return layer.slides;
+  if (layer.type === LayerType.Presentation) return layer.pdf ? [layer.pdf.src] : layer.slides;
   return [];
 }

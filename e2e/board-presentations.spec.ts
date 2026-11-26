@@ -10,8 +10,10 @@ import { createLessonPdf } from "./presentation-fixture";
 
 const uploadLabel = "Добавить презентацию (PDF, PPTX)";
 const nextLabel = "Следующий слайд";
+const goToLabel = "Перейти к слайду";
 const dropHint = "Отпустите файл PDF или PPTX";
 const presentations = (page: Page) => canvas(page).locator("[data-presentation-slide]");
+const pdfPagePath = /^\/api\/assets\/[a-f0-9-]{36}\/pages\/([1-9]\d*)$/;
 
 interface PresentationFile {
   name: string;
@@ -31,7 +33,7 @@ async function waitForUpload(page: Page) {
   expect(response.status(), response.ok() ? undefined : await response.text().catch(() => undefined)).toBe(201);
 }
 
-async function upload(page: Page, file: PresentationFile) {
+async function upload(page: Page, file: PresentationFile | string) {
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: uploadLabel, exact: true }).click();
   const uploaded = waitForUpload(page);
@@ -53,6 +55,24 @@ async function pastePresentation(target: Locator, { name, mimeType, buffer }: Pr
 
 async function fit(page: Page) {
   await page.getByRole("button", { name: "Уместить все", exact: true }).click();
+}
+
+async function measureSlideImage(layer: Locator, startedAt: number) {
+  const image = layer.locator("img");
+  await expect(image).toBeVisible();
+  return image.evaluate((node: HTMLImageElement, start) => {
+    const path = new URL(node.currentSrc).pathname;
+    const load = performance.getEntriesByName(`rimo-pdf-load:${path}`, "mark").at(-1);
+    if (!node.complete || node.naturalWidth === 0 || !load || load.startTime < start) {
+      throw new Error("No completed page image load during the measured action");
+    }
+    const resource = performance.getEntriesByName(node.currentSrc, "resource").at(-1);
+    return {
+      path,
+      elapsedMs: Math.round(load.startTime - start),
+      transferBytes: resource instanceof PerformanceResourceTiming ? resource.transferSize : null,
+    };
+  }, startedAt);
 }
 
 test.describe("presentations on the board", () => {
@@ -78,6 +98,8 @@ test.describe("presentations on the board", () => {
     await fit(page);
     await expect(presentations(page)).toHaveCount(2);
     const firstSlideImage = await slideImage(presentations(page).first());
+    expect(firstSlideImage).toMatch(pdfPagePath);
+    expect(firstSlideImage).toMatch(/\/pages\/1$/);
     expect(await slideImage(presentations(page).last())).toBe(firstSlideImage);
 
     const viewer = await scenario.guest(await invitation(page, "viewer"), "Ученик");
@@ -93,7 +115,7 @@ test.describe("presentations on the board", () => {
     await presentations(page).first().locator("foreignObject").first().click();
     await page.getByRole("button", { name: nextLabel, exact: true }).click();
     const secondSlideImage = await slideImage(presentations(page).first());
-    expect(secondSlideImage).not.toBe(firstSlideImage);
+    expect(secondSlideImage).toBe(firstSlideImage.replace(/\/1$/, "/2"));
     for (const participant of [page, viewer]) {
       await expect(presentations(participant).first()).toHaveAttribute("data-presentation-slide", "2");
       await expect(presentations(participant).last()).toHaveAttribute("data-presentation-slide", "1");
@@ -131,8 +153,11 @@ test.describe("presentations on the board", () => {
     await fit(page);
     await expect(presentations(page)).toHaveCount(2);
     await expect(presentations(page).first()).toHaveAttribute("data-presentation-slide", "2");
+    const restoredSlideImage = await slideImage(presentations(page).first());
+    expect(restoredSlideImage).toMatch(/\/pages\/2$/);
+    expect(restoredSlideImage).not.toBe(secondSlideImage);
     await presentations(page).first().locator("foreignObject").first().click();
-    await page.getByLabel("Перейти к слайду", { exact: true }).selectOption("2");
+    await page.getByLabel(goToLabel, { exact: true }).selectOption("2");
     await expect(presentations(page).first()).toHaveAttribute("data-presentation-slide", "3");
     await expect(presentations(page).last()).toHaveAttribute("data-presentation-slide", "1");
     await expect(presentations(page).first().locator("img")).toBeVisible();
@@ -194,4 +219,70 @@ test.describe("presentations on the board", () => {
     await expect(presentations(page).locator("img")).toBeVisible();
     await saved(page);
   });
+});
+
+test("a 157-page PDF loads only the visible pages and syncs direct page jumps", async ({ page, scenario }, info) => {
+  const fixture = process.env.RIMO_E2E_LONG_PDF;
+  test.skip(!fixture, "Set RIMO_E2E_LONG_PDF to the local 157-page acceptance PDF.");
+  test.setTimeout(120_000);
+  const boardId = await scenario.createBoard("Длинный PDF");
+  await openBoard(page, boardId);
+  const pageRequests: number[] = [];
+  page.on("request", (request) => {
+    const match = pdfPagePath.exec(new URL(request.url()).pathname);
+    if (request.method() === "GET" && match) pageRequests.push(Number(match[1]));
+  });
+  await page.evaluate(() => {
+    document.addEventListener("load", ({ target }) => {
+      if (target instanceof HTMLImageElement && target.closest("[data-presentation-slide]")) {
+        performance.mark(`rimo-pdf-load:${new URL(target.currentSrc).pathname}`);
+      }
+    }, true);
+  });
+
+  const importStart = await page.evaluate(() => performance.now());
+  await upload(page, fixture!);
+  const layer = presentations(page);
+  await expect(layer).toHaveCount(1);
+  await expect(layer).toHaveAttribute("data-presentation-slide", "1");
+  await expect(layer.getByText("1 / 157", { exact: true })).toBeVisible();
+  const first = await measureSlideImage(layer, importStart);
+  expect(first.path).toMatch(/\/pages\/1$/);
+  expect([...new Set(pageRequests)]).toEqual([1]);
+
+  await saved(page);
+  const viewer = await scenario.guest(await invitation(page, "viewer"), "Ученик");
+  await fit(viewer);
+  expect(await slideImage(presentations(viewer))).toBe(first.path);
+  await layer.locator("foreignObject").first().click();
+  expect([...new Set(pageRequests)]).toEqual([1]);
+
+  const jump = async (pageNumber: number) => {
+    const input = page.getByRole("spinbutton", { name: goToLabel, exact: true });
+    await input.fill(String(pageNumber));
+    const start = await page.evaluate(() => performance.now());
+    await input.press("Enter");
+    await expect(layer).toHaveAttribute("data-presentation-slide", String(pageNumber));
+    return measureSlideImage(layer, start);
+  };
+  const last = await jump(157);
+  expect(last.path).toBe(first.path.replace(/\/1$/, "/157"));
+  expect([...new Set(pageRequests)]).toEqual([1, 157]);
+  await expect(presentations(viewer)).toHaveAttribute("data-presentation-slide", "157");
+  expect(await slideImage(presentations(viewer))).toBe(last.path);
+  expect((await jump(1)).path).toBe(first.path);
+  const repeatedLast = await jump(157);
+  expect(repeatedLast.path).toBe(last.path);
+  expect([...new Set(pageRequests)]).toEqual([1, 157]);
+
+  const timings = {
+    uploadAndFirstImageMs: first.elapsedMs,
+    lastPageFirstVisitMs: last.elapsedMs,
+    lastPageRepeatMs: repeatedLast.elapsedMs,
+    transferBytes: { first: first.transferBytes, last: last.transferBytes, repeatedLast: repeatedLast.transferBytes },
+    pageGetRequests: pageRequests,
+  };
+  const output = info.outputPath("lazy-pdf-timings.json");
+  await writeFile(output, `${JSON.stringify(timings, null, 2)}\n`);
+  await info.attach("lazy-pdf-timings", { path: output, contentType: "application/json" });
 });

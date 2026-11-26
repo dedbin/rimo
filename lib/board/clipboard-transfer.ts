@@ -14,7 +14,11 @@ async function transferImages(boardId: string, layers: readonly Layer[], signal?
   const transfer = (source: string) => assets.get(boardImageAssetId(source)!)!.url;
   return layers.map((layer) => {
     if (layer.type === LayerType.Image) return { ...layer, src: transfer(layer.src) };
-    if (layer.type === LayerType.Presentation) return { ...layer, slides: layer.slides.map(transfer) };
+    if (layer.type === LayerType.Presentation) {
+      return layer.pdf
+        ? { ...layer, pdf: { ...layer.pdf, src: transfer(layer.pdf.src) } }
+        : { ...layer, slides: layer.slides.map(transfer) };
+    }
     return layer;
   });
 }

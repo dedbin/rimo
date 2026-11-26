@@ -6,7 +6,7 @@ import { getServerConfig } from "./config";
 import { HttpError } from "./http-error";
 
 export function resolveStoragePath(key: string): string {
-  if (!/^[0-9a-f-]{36}\.(png|jpeg|gif|webp)$/.test(key)) {
+  if (!/^[0-9a-f-]{36}\.(png|jpeg|gif|webp|pdf)$/.test(key)) {
     throw new Error("Invalid asset storage key");
   }
   return path.join(getServerConfig().uploadDir, key);
@@ -33,7 +33,7 @@ export async function storeAsset(key: string, data: Buffer): Promise<void> {
     });
     if (typeof error === "object" && error !== null && "code" in error &&
         (error.code === "ENOSPC" || error.code === "EDQUOT")) {
-      throw new HttpError(507, "STORAGE_FULL", "На сервере закончилось место для изображений. Изображение не сохранено.");
+      throw new HttpError(507, "STORAGE_FULL", "На сервере закончилось место для файлов.");
     }
     throw error;
   }

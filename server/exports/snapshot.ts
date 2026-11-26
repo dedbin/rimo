@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import * as Y from "yjs";
 
@@ -16,8 +16,17 @@ import { readStoredAsset } from "../asset-storage";
 import { isUuid } from "../access";
 import { getPool } from "../db";
 import { HttpError } from "../http-error";
+import { renderPdfAssetPage, type PdfSourceAsset } from "../pdf-presentations";
 
-interface AssetRow { id: string; storage_key: string; byte_size: string; width: number; height: number; mime_type: string; sha256: string }
+interface AssetRow extends PdfSourceAsset { width: number; height: number; mime_type: string; sha256: string }
+interface PdfPageReference { id: string; sourceId: string; page: number; pageCount: number }
+const ASSET_PREFIX = "/api/assets/";
+
+function imageLimit(bytes: number, pixels: number): void {
+  if (bytes > MAX_PDF_ASSET_BYTES || pixels > MAX_PDF_IMAGE_PIXELS) {
+    throw new HttpError(413, "PDF_IMAGES_TOO_LARGE", "Изображения PDF должны занимать до 16 МиБ и 40 млн пикселей. Уменьшите область экспорта.");
+  }
+}
 
 function selectedPages(document: Y.Doc, request: PdfRequest, layers: ReadonlyMap<string, Layer>, order: readonly string[]): PdfPage[] {
   return request.pages.map((page, index) => {
@@ -39,30 +48,61 @@ function selectedPages(document: Y.Doc, request: PdfRequest, layers: ReadonlyMap
   });
 }
 
-async function captureAssets(boardId: string, layers: readonly PdfLayer[], signal: AbortSignal): Promise<PdfAsset[]> {
-  const assetIds = [...new Set(layers.flatMap(({ layer }) => layer.type === LayerType.Image ? [layer.src.slice("/api/assets/".length)] : []))];
+async function captureAssets(
+  boardId: string, layers: readonly PdfLayer[], pages: readonly PdfPageReference[], signal: AbortSignal,
+): Promise<PdfAsset[]> {
+  const references = new Map(pages.map((page) => [page.id, page]));
+  const assetIds = [...new Set(layers.flatMap(({ layer }) => layer.type === LayerType.Image ? [layer.src.slice(ASSET_PREFIX.length)] : []))];
   if (!assetIds.length) return [];
   if (assetIds.some((id) => !isUuid(id))) throw new HttpError(409, "PDF_ASSET_MISSING", "Некорректная ссылка на изображение доски.");
   if (assetIds.length > 100) throw new HttpError(413, "PDF_TOO_MANY_IMAGES", "Для одного PDF разрешено до 100 изображений.");
+  const sourceIds = [...new Set(assetIds.map((id) => references.get(id)?.sourceId ?? id))];
   const result = await getPool().query<AssetRow>(
-    "SELECT id, storage_key, byte_size, width, height, mime_type, sha256 FROM assets WHERE board_id = $1 AND id = ANY($2::uuid[]) ORDER BY id", [boardId, assetIds],
+    "SELECT id, storage_key, byte_size, width, height, mime_type, sha256, page_count FROM assets WHERE board_id = $1 AND id = ANY($2::uuid[]) ORDER BY id", [boardId, sourceIds],
   );
-  if (result.rows.length !== assetIds.length) throw new HttpError(409, "PDF_ASSET_MISSING", "Не найдены все изображения этой доски.");
-  const total = result.rows.reduce((sum, asset) => sum + Number(asset.byte_size), 0);
-  const pixels = result.rows.reduce((sum, asset) => sum + asset.width * asset.height, 0);
-  if (total > MAX_PDF_ASSET_BYTES || pixels > MAX_PDF_IMAGE_PIXELS || result.rows.some((asset) => asset.mime_type !== "image/webp" || Number(asset.byte_size) < 1)) {
-    throw new HttpError(413, "PDF_IMAGES_TOO_LARGE", "Изображения PDF должны занимать до 16 МиБ и 40 млн пикселей. Уменьшите область экспорта.");
-  }
+  if (result.rows.length !== sourceIds.length) throw new HttpError(409, "PDF_ASSET_MISSING", "Не найдены все изображения этой доски.");
+  const rows = new Map(result.rows.map((row) => [row.id, row]));
+  const images = assetIds.filter((id) => !references.has(id)).map((id) => rows.get(id)!);
+  let total = images.reduce((sum, asset) => sum + Number(asset.byte_size), 0);
+  let pixels = images.reduce((sum, asset) => sum + asset.width * asset.height, 0);
+  imageLimit(total, pixels);
   const assets: PdfAsset[] = [];
-  for (const asset of result.rows) {
+  for (const asset of images) {
     signal.throwIfAborted();
+    if (asset.mime_type !== "image/webp" || Number(asset.byte_size) < 1) {
+      throw new HttpError(409, "PDF_ASSET_CHANGED", "Не удалось прочитать изображение доски.");
+    }
     const bytes = await readStoredAsset(asset.storage_key);
     if (bytes.byteLength !== Number(asset.byte_size) || createHash("sha256").update(bytes).digest("hex") !== asset.sha256) {
       throw new HttpError(409, "PDF_ASSET_CHANGED", "Изображение недоступно или повреждено. Повторите экспорт после проверки файла.");
     }
     assets.push({ id: asset.id, data: bytes.toString("base64"), width: asset.width, height: asset.height });
   }
+  for (const reference of pages) {
+    const source = rows.get(reference.sourceId)!;
+    if (source.mime_type !== "application/pdf" || source.page_count !== reference.pageCount) {
+      throw new HttpError(409, "PDF_ASSET_CHANGED", "Не удалось прочитать исходный PDF доски.");
+    }
+    const { bytes, width, height } = await renderPdfAssetPage(source, reference.page, signal);
+    total += bytes.length;
+    pixels += width * height;
+    imageLimit(total, pixels);
+    assets.push({ id: reference.id, data: bytes.toString("base64"), width, height });
+  }
   return assets;
+}
+
+function capturePresentationSource(layer: Extract<Layer, { type: LayerType.Presentation }>, pages: Map<string, PdfPageReference>): string {
+  if (!layer.pdf) return layer.slides[layer.activeSlide].toLowerCase();
+  const sourceId = layer.pdf.src.slice(ASSET_PREFIX.length).toLowerCase();
+  const page = layer.activeSlide + 1;
+  const key = `${sourceId}:${page}`;
+  const existing = pages.get(key);
+  if (existing?.pageCount === layer.pdf.pageCount) return `${ASSET_PREFIX}${existing.id}`;
+  if (existing) throw new HttpError(409, "PDF_ASSET_CHANGED", "Число страниц исходного PDF изменилось.");
+  const id = randomUUID();
+  pages.set(key, { id, sourceId, page, pageCount: layer.pdf.pageCount });
+  return `${ASSET_PREFIX}${id}`;
 }
 
 export async function capturePdfSnapshot(boardId: string, request: PdfRequest, signal: AbortSignal): Promise<PdfJob> {
@@ -90,15 +130,17 @@ export async function capturePdfSnapshot(boardId: string, request: PdfRequest, s
     const pages = selectedPages(document, request, layers, order);
     const selected = new Set(pages.flatMap((page) => [...page.layerIds]));
     if (selected.size > MAX_PDF_LAYERS) throw new HttpError(413, "PDF_TOO_MANY_LAYERS", "Для одного PDF разрешено до 3000 объектов. Уменьшите область экспорта.");
+    const pdfPages = new Map<string, PdfPageReference>();
     const content = order.filter((id) => selected.has(id)).map((id): PdfLayer => {
       const layer = layers.get(id)!;
       if (layer.type === LayerType.Presentation) {
-        const { x, y, width, height, slides, activeSlide } = layer;
-        return { id, layer: { type: LayerType.Image, x, y, width, height, src: slides[activeSlide] } };
+        const { x, y, width, height } = layer;
+        return { id, layer: { type: LayerType.Image, x, y, width, height, src: capturePresentationSource(layer, pdfPages) } };
       }
+      if (layer.type === LayerType.Image) return { id, layer: { ...layer, src: layer.src.toLowerCase() } };
       return { id, layer, ...(layer.type === LayerType.Text || layer.type === LayerType.Sticker ? { richText: getRichTextJson(document, id) } : {}) };
     });
-    const assets = await captureAssets(boardId, content, signal);
+    const assets = await captureAssets(boardId, content, [...pdfPages.values()], signal);
     return parsePdfJob({ version: 1, title: row.title, revision, savedAt: new Date(row.saved_at).toISOString(), layers: content, assets, pages });
   } finally { document.destroy(); }
 }
