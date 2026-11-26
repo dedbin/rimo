@@ -361,7 +361,8 @@ export function useCanvasGestures({ svgRef, cameraRef, updateCamera, color, penC
     touch.reset();
   }, [touch]);
 
-  return { canvasState, setCanvasState, preview, cancel, refreshPointer, canAutoPan, onPointerDown, onLayerPointerDown,
+  const isIdle = useEvent(() => !active.current && state.current.mode === BoardCanvasMode.None);
+  return { canvasState, setCanvasState, preview, cancel, refreshPointer, canAutoPan, isIdle, onPointerDown, onLayerPointerDown,
     onPointerDownCapture: (event: PointerEvent<SVGSVGElement>) => touch.onPointerDownCapture(event, active.current?.pointerType),
     pencilStyle: { color: active.current?.penColor ?? penColor, size: active.current?.penSize ?? penSize },
     onResizeHandlePointerDown, onLineEndpointPointerDown, onPointerMove, onPointerUp, onPointerCancel,

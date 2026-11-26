@@ -41,3 +41,9 @@ export function isEditingTarget(target: EventTarget | null): boolean {
     'input,textarea,select,[contenteditable="true"],[contenteditable="plaintext-only"],[role="textbox"]',
   ));
 }
+
+export function transferFiles(transfer: DataTransfer): File[] {
+  if (transfer.files.length) return Array.from(transfer.files);
+  return Array.from(transfer.items, (item) => item.kind === "file" ? item.getAsFile() : null)
+    .filter((file): file is File => file !== null);
+}

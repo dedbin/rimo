@@ -9,6 +9,7 @@ import { ColorPicker } from "./color-picker";
 import { ShapeColorControls } from "./shape-color-controls";
 import { LineStyleControls } from "./line-style-controls";
 import { PaintPicker } from "./paint-picker";
+import { PresentationControls } from "./presentation-controls";
 import { samePaint } from "@/lib/board/shape-style";
 import { useSelectionToolbarPosition } from "../_hooks/use-selection-toolbar-position";
 import { useDeleteLayers } from "@/hooks/use-delete-layers";
@@ -57,16 +58,18 @@ export const SelectionTools = memo(
     if (!bounds || selection.length === 0 || !runtime.board.canEdit) {
       return null;
     }
+    const singleLayer = selection.length === 1 ? snapshot.layers.get(selection[0]) : undefined;
 
     return (
       <div
         ref={ref}
         role="toolbar"
-        aria-label={t("selectionTools.objectStyle")}
+        aria-label={t(singleLayer?.type === LayerType.Presentation ? "presentations.controls" : "selectionTools.objectStyle")}
         className="absolute z-10 w-max max-w-[calc(100vw-16px)] rounded-xl border border-neutral-200 bg-white p-1.5 shadow-md flex flex-wrap items-center select-none"
         style={position}
       >
-        {selection.length === 1 && snapshot.layers.get(selection[0])?.type === LayerType.Graph &&
+        {singleLayer?.type === LayerType.Presentation && <PresentationControls id={selection[0]} layer={singleLayer} />}
+        {singleLayer?.type === LayerType.Graph &&
           <Button variant="ghost" onClick={() => graphEditor.open(selection[0])} aria-label="Редактировать график">
             <SlidersHorizontal className="mr-2 size-4" />Редактировать
           </Button>}

@@ -92,6 +92,10 @@ export async function capturePdfSnapshot(boardId: string, request: PdfRequest, s
     if (selected.size > MAX_PDF_LAYERS) throw new HttpError(413, "PDF_TOO_MANY_LAYERS", "Для одного PDF разрешено до 3000 объектов. Уменьшите область экспорта.");
     const content = order.filter((id) => selected.has(id)).map((id): PdfLayer => {
       const layer = layers.get(id)!;
+      if (layer.type === LayerType.Presentation) {
+        const { x, y, width, height, slides, activeSlide } = layer;
+        return { id, layer: { type: LayerType.Image, x, y, width, height, src: slides[activeSlide] } };
+      }
       return { id, layer, ...(layer.type === LayerType.Text || layer.type === LayerType.Sticker ? { richText: getRichTextJson(document, id) } : {}) };
     });
     const assets = await captureAssets(boardId, content, signal);

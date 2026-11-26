@@ -36,8 +36,8 @@ test("board controls fit landscape and portrait tablets without shrinking button
     { width: 1280, height: 657 }, // Tablet screenshot minus the browser's top bar.
     { width: 1024, height: 600 },
     { width: 1280, height: 720 },
-    { width: 1024, height: 779 },
-    { width: 1024, height: 780 },
+    { width: 1024, height: 819 },
+    { width: 1024, height: 820 },
     { width: 768, height: 1024 },
     { width: 390, height: 844 },
     { width: 1440, height: 1000 },

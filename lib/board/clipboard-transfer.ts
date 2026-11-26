@@ -1,17 +1,22 @@
 import { Layer, LayerType } from "@/types/board-canvas";
 import type { BoardDocument } from "@/lib/collaboration/document";
-import { boardImageAssetId, copyBoardImageAssets } from "./assets-client";
+import { boardImageAssetId, layerAssetSources } from "./asset-references";
+import { copyBoardImageAssets } from "./assets-client";
 import type { BoardClipboard } from "./clipboard";
 
 async function transferImages(boardId: string, layers: readonly Layer[], signal?: AbortSignal): Promise<Layer[]> {
-  const ids = layers.filter((layer) => layer.type === LayerType.Image).map((layer) => {
-    const id = boardImageAssetId(layer.src);
+  const ids = layers.flatMap(layerAssetSources).map((source) => {
+    const id = boardImageAssetId(source);
     if (!id) throw new Error("В буфере есть неподдерживаемое изображение. Вставка отменена.");
     return id;
   });
   const assets = await copyBoardImageAssets(boardId, ids, signal);
-  return layers.map((layer) => layer.type === LayerType.Image
-    ? { ...layer, src: assets.get(boardImageAssetId(layer.src)!)!.url } : layer);
+  const transfer = (source: string) => assets.get(boardImageAssetId(source)!)!.url;
+  return layers.map((layer) => {
+    if (layer.type === LayerType.Image) return { ...layer, src: transfer(layer.src) };
+    if (layer.type === LayerType.Presentation) return { ...layer, slides: layer.slides.map(transfer) };
+    return layer;
+  });
 }
 
 /** All assets must cross the destination ACL boundary before the single board transaction. */

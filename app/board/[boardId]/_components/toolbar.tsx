@@ -18,6 +18,7 @@ import {
 import { ToolButton } from "./tool-button";
 import { PenTool } from "./pen-tool";
 import { LineTool } from "./line-tool";
+import { PresentationUpload } from "./presentation-upload";
 import {
   BoardCanvasMode,
   BoardCanvasState,
@@ -40,6 +41,7 @@ interface BoardToolbarProps {
   onPenColorChange: (color: Color) => void;
   onPenSizeChange: (size: number) => void;
   onImageUpload: (file: File) => Promise<void>;
+  onPresentationUpload: (file: File) => Promise<void>;
   camera: Camera;
   animateCameraTo: (camera: Camera) => void;
   readOnly?: boolean;
@@ -57,6 +59,7 @@ export const BoardToolbar = ({
   selectedPenColor,
   onPenColorChange,
   onImageUpload,
+  onPresentationUpload,
   camera,
   animateCameraTo,
   readOnly = false
@@ -197,6 +200,7 @@ export const BoardToolbar = ({
             input.click();
           }}
         />
+        <PresentationUpload onUpload={onPresentationUpload} />
       </div>
 
       <div className={`${styles.actions} bg-white rounded-md shadow-md`}>
