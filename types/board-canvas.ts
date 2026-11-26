@@ -40,6 +40,7 @@ export enum LayerType {
   LinkPreview = "linkPreview",
   Line = 6,
   Graph = 7,
+  Presentation = 8,
 }
 
 export type GraphExpression = {
@@ -158,6 +159,15 @@ export type ImageLayer = {
     fill?: Color;
 }
 
+export type PresentationLayer = XYWH & {
+    type: LayerType.Presentation;
+    title: string;
+    readonly slides: readonly string[];
+    activeSlide: number;
+    fill?: Color;
+    value?: string;
+};
+
 export type LinkPreviewLayer = {
   type: LayerType.LinkPreview;
   x: number;
@@ -172,7 +182,8 @@ export type LinkPreviewLayer = {
   fill?: Color;
 };
 
-export type Layer = RectangleLayer | EllipseLayer | TextLayer | PathLayer | StickerLayer | ImageLayer | LinkPreviewLayer | LineLayer | GraphLayer
+export type Layer = RectangleLayer | EllipseLayer | TextLayer | PathLayer | StickerLayer | ImageLayer | LinkPreviewLayer |
+  LineLayer | GraphLayer | PresentationLayer
 
 export enum BoardCanvasMode {
     None,

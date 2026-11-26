@@ -8,6 +8,7 @@ import { connectionIdToColor, rgbToCss } from "@/lib/utils";
 import { BoardCanvasMode, Color, LayerType } from "@/types/board-canvas";
 import { useCanvasCamera } from "../_hooks/use-canvas-camera";
 import { useCanvasClipboard } from "../_hooks/use-canvas-clipboard";
+import { useCanvasPresentations } from "../_hooks/use-canvas-presentations";
 import { useCanvasGestures } from "../_hooks/use-canvas-gestures";
 import { usePenPreferences } from "../_hooks/use-pen-preferences";
 import { useCanvasFollow } from "../_hooks/use-canvas-follow";
@@ -65,21 +66,27 @@ function BoardCanvasContent({ boardId }: { boardId: string }) {
   stopFollowingRef.current = follow.stopFollowing;
   const gestures = useCanvasGestures({ svgRef, cameraRef, updateCamera,
     color: lastUsedColor, penColor: pen.color, penSize: pen.size });
-  const { insertImage } = useCanvasClipboard({ color: lastUsedColor, cancel: gestures.cancel, setCanvasState: gestures.setCanvasState });
+  const canEdit = runtime.board.canEdit && connection.synced && !connection.error;
+  const { importPresentations, dropHint, dropHandlers } = useCanvasPresentations({
+    svgRef, cameraRef, animateCameraTo, isCanvasIdle: gestures.isIdle, canEdit,
+  });
+  const { insertImage } = useCanvasClipboard({
+    color: lastUsedColor, cancel: gestures.cancel, setCanvasState: gestures.setCanvasState,
+    onPastePresentations: importPresentations,
+  });
   const { canvasState, preview } = gestures;
   const laserMode = canvasState.mode === BoardCanvasMode.Laser;
   const laser = useCanvasLaser({ active: laserMode, svgRef, cameraRef });
   const autoPan = useCanvasAutoPan({ svgRef, cameraRef,
     enabled: autoPanPreference.loaded && autoPanPreference.enabled,
     blocked: !connection.connected || !connection.synced || !!connection.error || follow.followingId !== null ||
-      textEditor.activeId !== null || graphEditor.navigationId !== null,
+      textEditor.activeId !== null || graphEditor.navigationId !== null || dropHint !== null,
     canPan: gestures.canAutoPan,
     onPointerExit: gestures.refreshPointer,
     updateCamera: (next) => updateCamera(next, "auto-pan"),
     onCameraMoved: (sample) => { gestures.refreshPointer(sample); laser.refreshPointer(sample); },
   });
   resetAutoPanRef.current = autoPan.reset;
-  const canEdit = runtime.board.canEdit && connection.synced && !connection.error;
   const previousGraphIds = useRef(new Set(snapshot.layerIds));
   const visibleBounds = useMemo(() => ({ x: -camera.x / camera.scale, y: -camera.y / camera.scale,
     width: viewport.width / camera.scale, height: viewport.height / camera.scale }), [camera, viewport]);
@@ -90,7 +97,7 @@ function BoardCanvasContent({ boardId }: { boardId: string }) {
     if (layer?.type !== LayerType.Graph) return;
     // Opening the editor keeps the entire plot beside/above its panel.
     const mobile = viewport.width < 640;
-    const area = { left: viewport.height < 780 ? 116 : 76, top: mobile ? 184 : 86,
+    const area = { left: viewport.height < 820 ? 116 : 76, top: mobile ? 184 : 86,
       right: mobile ? viewport.width - 16 : viewport.width - 376,
       bottom: mobile ? viewport.height * 0.55 - 80 : viewport.height - 64 };
     const current = cameraRef.current;
@@ -191,14 +198,17 @@ function BoardCanvasContent({ boardId }: { boardId: string }) {
       canvasState={canvasState} setCanvasState={gestures.setCanvasState}
       undo={history.undo} redo={history.redo} canUndo={history.canUndo} canRedo={history.canRedo}
       selectedPenColor={pen.color} onPenColorChange={pen.setColor}
-      selectedPenSize={pen.size} onImageUpload={insertImage} onPenSizeChange={(size) => {
+      selectedPenSize={pen.size} onImageUpload={insertImage} onPresentationUpload={(file) => {
+        gestures.cancel();
+        return importPresentations([file]);
+      }} onPenSizeChange={(size) => {
         pen.setSize(size); gestures.setCanvasState({ mode: BoardCanvasMode.Pencil });
       }} camera={camera} animateCameraTo={animateCameraTo} />}
     {canEdit && !laserMode && preview.ids.length === 0 && !preview.line && (selectedLayer?.type === LayerType.Text || selectedLayer?.type === LayerType.Sticker
       ? <TextSelectionTools camera={camera} setLastUsedColor={setLastUsedColor} />
       : <SelectionTools camera={camera} setLastUsedColor={setLastUsedColor} />)}
     {graphEditor.editingId && <GraphEditor />}
-    <svg ref={svgRef} className="h-full w-full touch-none" aria-label="Холст доски"
+    <svg ref={svgRef} className="h-full w-full touch-none" aria-label="Холст доски" {...dropHandlers}
       onPointerDownCapture={(event) => {
         if (event.target instanceof Element && event.target.closest('[data-graph-interaction="true"]')) return;
         laser.onPointerDown(event);
@@ -244,6 +254,12 @@ function BoardCanvasContent({ boardId }: { boardId: string }) {
     <ZoomControls scale={camera.scale} onFitToScreen={fitToScreen}
       autoPanEnabled={autoPanPreference.enabled} onToggleAutoPan={() => autoPanPreference.setEnabled(!autoPanPreference.enabled)} />
     <SaveStatus />
+    {dropHint && <div role="status"
+      className="pointer-events-none absolute inset-2 z-30 grid place-items-center rounded-xl border-2 border-dashed border-emerald-600 bg-emerald-50/70">
+      <span className="rounded-lg border border-emerald-200 bg-white px-4 py-2 text-sm font-medium text-emerald-900 shadow-sm">
+        {dropHint}
+      </span>
+    </div>}
     {!connection.synced && !connection.error && <div className="absolute inset-0 z-20"><CanvasLoading /></div>}
   </main>;
 }

@@ -1,6 +1,7 @@
 import * as Y from "yjs";
 
 import { normalizeLayerOrder, parseLayer } from "../../lib/board/model";
+import { boardImageAssetId, layerAssetSources } from "../../lib/board/asset-references";
 import { getRichTextJson } from "../../lib/board/rich-text/document";
 import { FRAME_ORDER_ROOT, FRAME_ROOT, normalizeFrameOrder, parseFrame } from "../../lib/board/frames";
 import type { BoardFrame } from "../../lib/board/frames";
@@ -43,23 +44,40 @@ export function portableBoard(document: Y.Doc): Buffer {
 export function referencedAssets(document: Y.Doc): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const value of document.getMap("layers").values()) {
-    if (!(value instanceof Y.Map) || value.get("type") !== LayerType.Image) continue;
-    const src: unknown = value.get("src");
-    const match = typeof src === "string" ? /^\/api\/assets\/([a-f0-9-]{36})$/.exec(src) : null;
-    if (!match) throw invalidArchive("В документе есть некорректная ссылка на изображение.");
-    ids.add(match[1]);
+    if (!(value instanceof Y.Map)) continue;
+    const layer = parseAssetLayer(value);
+    if (!layer) continue;
+    for (const source of layerAssetSources(layer)) ids.add(assetId(source));
   }
   return ids;
 }
 
 export function remapAssets(document: Y.Doc, assets: ReadonlyMap<string, string>): void {
+  const remap = (source: string) => {
+    const newId = assets.get(assetId(source));
+    if (!newId) throw invalidArchive("В архиве не хватает изображения доски.");
+    return `/api/assets/${newId}`;
+  };
   document.transact(() => {
     for (const value of document.getMap("layers").values()) {
-      if (!(value instanceof Y.Map) || value.get("type") !== LayerType.Image) continue;
-      const oldId = String(value.get("src")).slice("/api/assets/".length);
-      const newId = assets.get(oldId);
-      if (!newId) throw invalidArchive("В архиве не хватает изображения доски.");
-      value.set("src", `/api/assets/${newId}`);
+      if (!(value instanceof Y.Map)) continue;
+      const layer = parseAssetLayer(value);
+      if (layer?.type === LayerType.Image) value.set("src", remap(layer.src));
+      if (layer?.type === LayerType.Presentation) value.set("slides", layer.slides.map(remap));
     }
   });
+}
+
+function parseAssetLayer(value: Y.Map<unknown>): Layer | null {
+  const type = value.get("type");
+  if (type !== LayerType.Image && type !== LayerType.Presentation) return null;
+  const layer = parseLayer(value.toJSON());
+  if (!layer) throw invalidArchive("В документе есть некорректная ссылка на изображение.");
+  return layer;
+}
+
+function assetId(source: string): string {
+  const id = boardImageAssetId(source);
+  if (!id) throw invalidArchive("В документе есть некорректная ссылка на изображение.");
+  return id;
 }

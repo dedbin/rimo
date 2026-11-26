@@ -1,6 +1,7 @@
-import { AssetSummary } from "@/types/service";
+import type { AssetSummary } from "@/types/service";
+import { BOARD_ASSET_ID } from "./asset-references";
+import { MAX_PRESENTATION_SLIDES, type PresentationFileType } from "./presentations";
 
-const ASSET_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_COPY_ASSETS = 100;
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -12,15 +13,10 @@ function errorMessage(value: unknown, fallback: string): string {
 }
 
 function parseAsset(value: unknown): AssetSummary | null {
-  if (!record(value) || typeof value.id !== "string" || !ASSET_ID.test(value.id) ||
+  if (!record(value) || typeof value.id !== "string" || !BOARD_ASSET_ID.test(value.id) ||
     value.url !== `/api/assets/${value.id}` || value.mimeType !== "image/webp" ||
     ![value.width, value.height, value.size].every((number) => typeof number === "number" && Number.isSafeInteger(number) && number > 0)) return null;
   return value as unknown as AssetSummary;
-}
-
-export function boardImageAssetId(source: string): string | null {
-  const match = /^\/api\/assets\/([^/]+)$/.exec(source);
-  return match && ASSET_ID.test(match[1]) ? match[1].toLowerCase() : null;
 }
 
 export async function copyBoardImageAssets(
@@ -28,7 +24,7 @@ export async function copyBoardImageAssets(
 ): Promise<ReadonlyMap<string, AssetSummary>> {
   const ids = [...new Set(assetIds.map((id) => id.toLowerCase()))];
   if (!ids.length) return new Map();
-  if (ids.length > MAX_COPY_ASSETS || ids.some((id) => !ASSET_ID.test(id))) {
+  if (ids.length > MAX_COPY_ASSETS || ids.some((id) => !BOARD_ASSET_ID.test(id))) {
     throw new Error(`За одну вставку можно перенести до ${MAX_COPY_ASSETS} изображений доски.`);
   }
   const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/assets/copy`, {
@@ -63,4 +59,18 @@ export async function uploadBoardImage(boardId: string, file: File, signal?: Abo
   const asset = record(result) ? parseAsset(result.asset) : null;
   if (!response.ok || !asset) throw new Error(errorMessage(result, "Не удалось загрузить изображение"));
   return asset;
+}
+
+export async function uploadBoardPresentation(
+  boardId: string, file: File, type: PresentationFileType, fallback: string, signal: AbortSignal,
+): Promise<AssetSummary[]> {
+  const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/presentations`, {
+    method: "POST", headers: { "Content-Type": type }, body: file, signal,
+  });
+  const result: unknown = await response.json().catch(() => null);
+  if (!response.ok || !record(result) || !Array.isArray(result.slides) ||
+      !result.slides.length || result.slides.length > MAX_PRESENTATION_SLIDES) throw new Error(errorMessage(result, fallback));
+  const slides = result.slides.map(parseAsset);
+  if (!slides.every((asset): asset is AssetSummary => asset !== null)) throw new Error(fallback);
+  return slides;
 }

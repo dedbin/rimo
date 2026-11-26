@@ -42,18 +42,23 @@ function delayedResponse() {
 }
 function mountClipboard(target: BoardDocument) {
   const updatePresence = vi.fn();
+  const onPastePresentations = vi.fn<(files: readonly File[]) => Promise<void>>().mockResolvedValue(undefined);
   const listeners = new Set<() => void>();
   const runtime = { board: target, session: { board: { id: destination } }, updatePresence,
     subscribeState: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
     getSelf: () => ({ presence: emptyPresence() }),
   } as unknown as BoardRuntime;
   const wrapper = ({ children }: PropsWithChildren) => <BoardRuntimeContext.Provider value={runtime}>{children}</BoardRuntimeContext.Provider>;
-  return { ...renderHook(() => useCanvasClipboard({ color, cancel: () => {}, setCanvasState: () => {} }), { wrapper }), updatePresence,
+  return { ...renderHook(() => useCanvasClipboard({
+    color, cancel: () => {}, setCanvasState: () => {}, onPastePresentations,
+  }), { wrapper }), updatePresence, onPastePresentations,
     notifyState: () => listeners.forEach((listener) => listener()), listeners };
 }
 function pasteFiles(files: File[]) {
   const event = new Event("paste", { bubbles: true, cancelable: true });
-  Object.defineProperty(event, "clipboardData", { value: { getData: () => "", items: files.map((file) => ({ type: file.type, getAsFile: () => file })) } });
+  Object.defineProperty(event, "clipboardData", {
+    value: { getData: () => "", files: [], items: files.map((file) => ({ kind: "file", type: file.type, getAsFile: () => file })) },
+  });
   fireEvent(window, event);
 }
 const imageFile = () => new File(["png"], "fixture.png", { type: "image/png" });
@@ -176,6 +181,17 @@ describe("clipboard asset transfer", () => {
 });
 
 describe("clipboard image-file batches", () => {
+  it("keeps images from a clipboard containing a presentation", async () => {
+    const target = board();
+    const { onPastePresentations } = mountClipboard(target);
+    const file = new File(["slides"], "Lesson.PDF");
+    vi.stubGlobal("fetch", vi.fn(async () => response({ asset: asset() })));
+    act(() => pasteFiles([file, imageFile()]));
+    expect(onPastePresentations).toHaveBeenCalledWith([file]);
+    await waitFor(() => expect(target.getSnapshot().layerIds).toHaveLength(1));
+    expect(target.getSnapshot().layers.values().next().value?.type).toBe(LayerType.Image);
+  });
+
   it("uploads more than two images sequentially and inserts the complete batch in one undoable transaction", async () => {
     const target = board(); const updates = vi.fn(); target.doc.on("update", updates);
     let active = 0; let peak = 0; let next = 0;

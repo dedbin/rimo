@@ -61,6 +61,12 @@ PDF использует собственное HTML/SVG-представлен�
 
 Worker использует только `PDF_WORKER_TOKEN` (случайный, от 32 символов), `PDF_WORKER_HOST`, `PDF_WORKER_PORT` и при необходимости путь к установленным браузерам Playwright. Приложению нужны тот же `PDF_WORKER_TOKEN` и `PDF_WORKER_URL`, например `http://export-worker:3100`. Секреты задаются окружением, в image их нет.
 
+### Импорт слайдов
+
+Импорт PDF и PPTX проходит в той же очереди. Worker принимает файл до 10 МиБ, преобразует PPTX через LibreOffice Impress и последовательно растрирует до 60 страниц через Poppler. Суммарный размер WebP до 32 МиБ. После обработки удаляется временный каталог с исходником и профилем LibreOffice. Для PPTX с внешними связями используйте PDF. На доске сохраняются изображения слайдов.
+
+В образе worker уже установлены LibreOffice Impress и Poppler. Для локального запуска добавьте в `PATH` команды `soffice`, `pdfinfo` и `pdftoppm` или укажите их пути в переменных `PRESENTATION_SOFFICE`, `PRESENTATION_PDFINFO` и `PRESENTATION_PDFTOPPM`. В Windows укажите `soffice.com`, чтобы процесс дождался завершения конвертации.
+
 `config/chromium-seccomp.json` основан на [профиле Playwright 1.64.1](https://github.com/microsoft/playwright/blob/v1.64.1/utils/docker/seccomp_profile.json). При `cap_drop: ALL` дополнительно разрешён syscall `chroot`: Chromium использует его внутри собственного user namespace для [изоляции пустым каталогом](https://chromium.googlesource.com/chromium/src/sandbox/+/refs/heads/main/linux/services/credentials.cc). Системная capability контейнеру не выдаётся; worker остаётся непривилегированным. Профиль проверен настоящей печатью с включённым Chromium sandbox.
 
 Для локальной проверки в Windows, где установлен полный Chromium вместо headless shell:

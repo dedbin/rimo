@@ -111,6 +111,20 @@
     "zoomIn": "Zoom In",
     "zoomOut": "Zoom Out"
   },
+  "presentations": {
+    "add": "Add presentation (PDF, PPTX)",
+    "drop": "Drop a PDF or PPTX file",
+    "uploading": "Preparing slides…",
+    "unsupportedFile": "Choose a PDF or PPTX file.",
+    "fileTooLarge": "Choose a file up to 10 MiB.",
+    "uploadError": "Could not add the presentation.",
+    "untitled": "Presentation",
+    "controls": "Presentation slides",
+    "previous": "Previous slide",
+    "next": "Next slide",
+    "choose": "Go to slide",
+    "page": "Slide {{current}} of {{total}}"
+  },
   "lineTools": {
     "label": "Lines",
     "segment": "Segment",

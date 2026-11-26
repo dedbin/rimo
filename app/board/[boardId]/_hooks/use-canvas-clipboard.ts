@@ -3,48 +3,26 @@
 import { useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useBoardRuntime } from "@/lib/collaboration/react";
-import { BOARD_CLIPBOARD_MIME, BoardClipboard, isEditingTarget, offsetLayers, parseBoardClipboard, serializeLayers } from "@/lib/board/clipboard";
+import { BOARD_CLIPBOARD_MIME, BoardClipboard, isEditingTarget, offsetLayers, parseBoardClipboard, serializeLayers, transferFiles } from "@/lib/board/clipboard";
 import { uploadBoardImage, validateBoardImageFile } from "@/lib/board/assets-client";
 import { insertBoardClipboard } from "@/lib/board/clipboard-transfer";
+import { presentationFileType } from "@/lib/board/presentations";
 import { BoardCanvasMode, BoardCanvasState, Color, LayerType } from "@/types/board-canvas";
 import { AssetSummary } from "@/types/service";
+import { useBoardInsertion } from "./use-board-insertion";
 
 interface Options {
   color: Color;
   cancel: () => void;
   setCanvasState: (state: BoardCanvasState) => void;
+  onPastePresentations: (files: readonly File[]) => Promise<void>;
 }
 
-export function useCanvasClipboard({ color, cancel, setCanvasState }: Options) {
+export function useCanvasClipboard({ color, cancel, setCanvasState, onPastePresentations }: Options) {
   const runtime = useBoardRuntime();
+  const runInsertion = useBoardInsertion();
   const pasteCount = useRef(0);
   const lastPaste = useRef("");
-  const pending = useRef(new Set<AbortController>());
-  useEffect(() => {
-    const operations = pending.current;
-    const abort = () => { operations.forEach((controller) => controller.abort()); operations.clear(); };
-    let writable = runtime.board.canEdit;
-    const unsubscribe = runtime.subscribeState(() => {
-      const next = runtime.board.canEdit;
-      const lost = writable && !next;
-      writable = next;
-      if (lost) abort();
-    });
-    return () => { unsubscribe(); abort(); };
-  }, [runtime]);
-
-  const runInsertion = useCallback(async (operation: (signal: AbortSignal) => Promise<string[]>, fallback: string) => {
-    if (!runtime.board.canEdit) return;
-    const controller = new AbortController();
-    pending.current.add(controller);
-    try {
-      const ids = await operation(controller.signal);
-      if (!controller.signal.aborted && ids.length) runtime.updatePresence({ selection: ids });
-    } catch (error) {
-      if (!controller.signal.aborted) toast.error(error instanceof Error ? error.message : fallback);
-      controller.abort();
-    } finally { pending.current.delete(controller); }
-  }, [runtime]);
 
   const insertImages = useCallback((files: File[]) => runInsertion(async (signal) => {
     if (files.length > 100) throw new Error("За одну вставку можно загрузить до 100 изображений.");
@@ -62,7 +40,7 @@ export function useCanvasClipboard({ color, cancel, setCanvasState }: Options) {
         width: asset.width * ratio, height: asset.height * ratio, src: asset.url };
     }));
   }, "Не удалось вставить изображения"), [runtime, runInsertion]);
-  const insertImage = useCallback((file: File) => insertImages([file]), [insertImages]);
+  const insertImage = useCallback(async (file: File) => { await insertImages([file]); }, [insertImages]);
   const insertLayers = useCallback((clipboard: BoardClipboard) => runInsertion(
     (signal) => insertBoardClipboard(runtime.session.board.id, runtime.board, clipboard, signal),
     "Не удалось вставить данные",
@@ -98,7 +76,7 @@ export function useCanvasClipboard({ color, cancel, setCanvasState }: Options) {
       event.preventDefault();
     };
     const paste = (event: ClipboardEvent) => {
-      if (isEditingTarget(event.target) || !runtime.board.canEdit || !event.clipboardData) return;
+      if (event.defaultPrevented || isEditingTarget(event.target) || !runtime.board.canEdit || !event.clipboardData) return;
       const text = event.clipboardData.getData(BOARD_CLIPBOARD_MIME) || event.clipboardData.getData("text/plain");
       const position = runtime.getSelf().presence.cursor ?? { x: 100, y: 100 };
       const copied = parseBoardClipboard(text);
@@ -109,6 +87,18 @@ export function useCanvasClipboard({ color, cancel, setCanvasState }: Options) {
           lastPaste.current = text;
           const padding = pasteCount.current * 32;
           void insertLayers({ layers: offsetLayers(copied.layers, position.x + padding, position.y + padding), richText: copied.richText });
+          return;
+        }
+        const presentations: File[] = [];
+        const images: File[] = [];
+        for (const file of transferFiles(event.clipboardData)) {
+          if (presentationFileType(file.name, file.type)) presentations.push(file);
+          else if (file.type.startsWith("image/")) images.push(file);
+        }
+        if (presentations.length) {
+          event.preventDefault();
+          if (images.length) void insertImages(images);
+          void onPastePresentations(presentations);
           return;
         }
         if (text) {
@@ -127,10 +117,10 @@ export function useCanvasClipboard({ color, cancel, setCanvasState }: Options) {
           runtime.updatePresence({ selection: ids });
           return;
         }
-        const files = Array.from(event.clipboardData.items).filter((item) => item.type.startsWith("image/"));
-        if (files.length) event.preventDefault();
-        const images = files.map((item) => item.getAsFile()).filter((file): file is File => file !== null);
-        if (images.length) void insertImages(images);
+        if (images.length) {
+          event.preventDefault();
+          void insertImages(images);
+        }
       } catch (error) { toast.error(error instanceof Error ? error.message : "Не удалось вставить данные"); }
     };
     const keyboard = (event: KeyboardEvent) => {
@@ -171,7 +161,7 @@ export function useCanvasClipboard({ color, cancel, setCanvasState }: Options) {
       window.removeEventListener("paste", paste);
       window.removeEventListener("keydown", keyboard);
     };
-  }, [runtime, color, cancel, setCanvasState, duplicate, insertImages, insertLayers]);
+  }, [runtime, color, cancel, setCanvasState, duplicate, insertImages, insertLayers, onPastePresentations]);
 
   return { insertImage };
 }

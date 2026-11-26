@@ -111,6 +111,20 @@
     "zoomIn": "Приблизить",
     "zoomOut": "Отдалить"
   },
+  "presentations": {
+    "add": "Добавить презентацию (PDF, PPTX)",
+    "drop": "Отпустите файл PDF или PPTX",
+    "uploading": "Подготавливаем слайды…",
+    "unsupportedFile": "Выберите файл PDF или PPTX.",
+    "fileTooLarge": "Выберите файл размером до 10 МиБ.",
+    "uploadError": "Не удалось добавить презентацию.",
+    "untitled": "Презентация",
+    "controls": "Слайды презентации",
+    "previous": "Предыдущий слайд",
+    "next": "Следующий слайд",
+    "choose": "Перейти к слайду",
+    "page": "Слайд {{current}} из {{total}}"
+  },
   "lineTools": {
     "label": "Линии",
     "segment": "Отрезок",

@@ -38,7 +38,7 @@ export function parsePdfRequest(value: unknown): PdfRequest {
 function parsePdfLayer(value: unknown): PdfLayer {
   if (!record(value) || !validId(value.id)) invalid();
   const layer = parseLayer(value.layer);
-  if (!layer) invalid("PDF содержит неподдерживаемый объект.");
+  if (!layer || layer.type === LayerType.Presentation) invalid("PDF содержит неподдерживаемый объект.");
   if (layer.type === LayerType.Text || layer.type === LayerType.Sticker) {
     try { return { id: value.id, layer, richText: validateRichTextDocument(value.richText) }; }
     catch { return invalid("PDF содержит неподдерживаемый текст."); }

@@ -43,7 +43,7 @@
 }
 
 /* Keep full-size controls between the header and save status on short screens. */
-@media (max-height: 779px) {
+@media (max-height: 819px) {
   .toolbar {
     --toolbar-columns: 2;
 

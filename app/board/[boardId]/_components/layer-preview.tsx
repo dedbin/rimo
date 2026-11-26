@@ -10,6 +10,7 @@ import { Text } from "./text";
 import { Sticker } from "./sticker";
 import { Path } from "./path";
 import { Image } from "./image";
+import { PresentationLayerView } from "./presentation-layer";
 import { LinkPreview } from "./link-preview";
 import { Line } from "./line";
 import { rgbToCss } from "@/lib/utils";
@@ -93,6 +94,9 @@ export const LayerPreview: React.FC<LayerPreviewProps> = memo(
             alt={`Превью слоя ${id}`}
           />
         );
+      case LayerType.Presentation:
+        return <PresentationLayerView id={id} layer={layer}
+          onPointerDown={onLayerPointerDown} selectionColor={selectionColor} />;
       case LayerType.LinkPreview:
         return (
           <LinkPreview
