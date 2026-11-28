@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
+import { PDF_PRESENTATION_TYPE } from "../lib/board/presentations";
 import type { AssetSummary } from "../types/service";
 import { isUuid, requireBoardAccess } from "./access";
 import { readStoredAsset, removeStoredAsset, storeAsset } from "./asset-storage";
@@ -19,26 +20,28 @@ interface CopyAssetRow {
   width: number;
   height: number;
   mime_type: string;
+  page_count: number | null;
 }
 
 function unavailable(): HttpError {
-  return new HttpError(404, "ASSET_NOT_FOUND", "Исходное изображение недоступно. Вставка отменена.");
+  return new HttpError(404, "ASSET_NOT_FOUND", "Исходный файл недоступен. Вставка отменена.");
 }
 
 function summarize(row: CopyAssetRow): AssetSummary {
   return { id: row.id, url: `/api/assets/${row.id}`, mimeType: row.mime_type,
-    width: row.width, height: row.height, size: Number(row.byte_size) };
+    width: row.width, height: row.height, size: Number(row.byte_size),
+    ...(row.page_count === null ? {} : { pageCount: row.page_count }) };
 }
 
 function parseAssetIds(input: unknown): string[] {
   if (!Array.isArray(input) || !input.length || input.length > MAX_COPY_ASSETS ||
       input.some((id) => typeof id !== "string" || !isUuid(id))) {
-    throw new HttpError(400, "INVALID_ASSETS", `За одну вставку можно перенести до ${MAX_COPY_ASSETS} изображений.`);
+    throw new HttpError(400, "INVALID_ASSETS", `За одну вставку можно перенести до ${MAX_COPY_ASSETS} файлов.`);
   }
   return [...new Set((input as string[]).map((id) => id.toLowerCase()))];
 }
 
-/** Copies immutable image bytes into the destination's access and quota boundary. */
+/** Copies immutable assets into the destination's access and quota boundary. */
 export async function copyBoardAssets(
   boardId: string, userId: string, input: unknown,
 ): Promise<Readonly<Record<string, AssetSummary>>> {
@@ -60,15 +63,21 @@ export async function copyBoardAssets(
     );
     const destination = boards.rows.find((board) => board.id === boardId);
     if (!destination) throw unavailable();
-    await requireBoardAccess(boardId, userId, "edit");
-    for (const source of initial.rows) await requireBoardAccess(source.board_id, userId);
     const sourceRows = await client.query<CopyAssetRow>(
       "SELECT * FROM assets WHERE id = ANY($1::uuid[])", [ids],
     );
     if (sourceRows.rows.length !== ids.length) throw unavailable();
+    const pdfBoards = new Set(sourceRows.rows.filter((source) => source.mime_type === PDF_PRESENTATION_TYPE).map((source) => source.board_id));
+    const checkAccess = async (): Promise<void> => {
+      await requireBoardAccess(boardId, userId, "edit", client);
+      for (const source of initial.rows) {
+        await requireBoardAccess(source.board_id, userId, pdfBoards.has(source.board_id) ? "edit" : "view", client);
+      }
+    };
+    await checkAccess();
     const totalBytes = sourceRows.rows.reduce((total, row) => total + Number(row.byte_size), 0);
     if (!Number.isSafeInteger(totalBytes) || totalBytes > MAX_COPY_BYTES) {
-      throw new HttpError(413, "COPY_TOO_LARGE", "За одну вставку можно перенести до 32 МиБ изображений.");
+      throw new HttpError(413, "COPY_TOO_LARGE", "За одну вставку можно перенести до 32 МиБ файлов.");
     }
     const existing = await client.query<CopyAssetRow>(
       "SELECT * FROM assets WHERE board_id = $1 AND sha256 = ANY($2::text[])",
@@ -85,16 +94,18 @@ export async function copyBoardAssets(
         throw unavailable();
       }
       const id = randomUUID();
-      const storageKey = `${id}.webp`;
+      const extension = source.mime_type === PDF_PRESENTATION_TYPE ? "pdf" : "webp";
+      const storageKey = `${id}.${extension}`;
       await storeAsset(storageKey, bytes);
       written.push(storageKey);
       const inserted = await client.query<CopyAssetRow>(
-        `INSERT INTO assets(id,board_id,uploaded_by,storage_key,sha256,mime_type,byte_size,width,height)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-        [id, boardId, userId, storageKey, source.sha256, source.mime_type, bytes.length, source.width, source.height],
+        `INSERT INTO assets(id,board_id,uploaded_by,storage_key,sha256,mime_type,byte_size,width,height,page_count)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+        [id, boardId, userId, storageKey, source.sha256, source.mime_type, bytes.length, source.width, source.height, source.page_count],
       );
       byHash.set(source.sha256, inserted.rows[0]);
     }
+    await checkAccess();
     const result = Object.fromEntries(sourceRows.rows.map((row) => [row.id, summarize(byHash.get(row.sha256)!)]));
     commitAttempted = true;
     await client.query("COMMIT");
@@ -105,7 +116,7 @@ export async function copyBoardAssets(
       const cleanup = await Promise.allSettled(written.map(removeStoredAsset));
       if (cleanup.some((result) => result.status === "rejected")) console.error("Asset copy cleanup incomplete");
     } else if (written.length) {
-      // A lost COMMIT response must never remove possibly committed image bytes.
+      // A lost COMMIT response must never remove possibly committed bytes.
       console.error("Asset copy commit uncertain; retained files for recovery", { count: written.length });
     }
     throw error;

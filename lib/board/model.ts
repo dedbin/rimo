@@ -3,7 +3,7 @@ import type { LineLayer } from "@/types/board-canvas";
 import { lineEndpoints } from "./line";
 import { createGraphSettings, parseGraphSettings } from "./graph/model";
 import { boardImageAssetId } from "./asset-references";
-import { MAX_PRESENTATION_SLIDES, MAX_PRESENTATION_TITLE_LENGTH } from "./presentations";
+import { MAX_PDF_PRESENTATION_PAGES, MAX_PRESENTATION_SLIDES, MAX_PRESENTATION_TITLE_LENGTH } from "./presentations";
 
 export const BOARD_SCHEMA_VERSION = 2;
 export const MAX_LAYERS = 10_000;
@@ -79,14 +79,24 @@ export function parseLayer(value: unknown): Layer | null {
       if (typeof value.src !== "string" || !/^\/api\/assets\/[a-zA-Z0-9_-]+$/.test(value.src)) return null;
       return { ...base, type, src: value.src };
     case LayerType.Presentation: {
-      const { title, activeSlide } = value;
+      const { title, activeSlide, pdf } = value;
       if (base.width <= 0 || base.height <= 0 || typeof title !== "string" ||
           !title.trim() || title.length > MAX_PRESENTATION_TITLE_LENGTH ||
-          !Array.isArray(value.slides) || !value.slides.length || value.slides.length > MAX_PRESENTATION_SLIDES ||
-          typeof activeSlide !== "number" || !Number.isInteger(activeSlide) || activeSlide < 0 || activeSlide >= value.slides.length) return null;
+          typeof activeSlide !== "number" || !Number.isInteger(activeSlide) || activeSlide < 0) return null;
+      const layer = { ...base, type, title: title.trim(), activeSlide } as const;
+      if (pdf !== undefined) {
+        if (value.slides !== undefined || !isRecord(pdf)) return null;
+        const assetId = boardImageAssetId(pdf.src);
+        const { pageCount } = pdf;
+        if (!assetId || typeof pageCount !== "number" || !Number.isInteger(pageCount) ||
+            pageCount < 1 || pageCount > MAX_PDF_PRESENTATION_PAGES || activeSlide >= pageCount) return null;
+        return { ...layer, pdf: { src: `/api/assets/${assetId}`, pageCount } };
+      }
+      if (!Array.isArray(value.slides) || !value.slides.length || value.slides.length > MAX_PRESENTATION_SLIDES ||
+          activeSlide >= value.slides.length) return null;
       const slides: unknown[] = Array.from(value.slides);
       if (!slides.every((source): source is string => boardImageAssetId(source) !== null)) return null;
-      return { ...base, type, title: title.trim(), slides, activeSlide };
+      return { ...layer, slides };
     }
     case LayerType.LinkPreview:
       if (typeof value.value !== "string") return null;

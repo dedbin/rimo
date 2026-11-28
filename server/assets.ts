@@ -29,6 +29,11 @@ interface NormalizedImage {
   readonly height: number;
 }
 
+type AssetToStore = NormalizedImage & (
+  { readonly mimeType: "image/webp"; readonly pageCount?: never } |
+  { readonly mimeType: "application/pdf"; readonly pageCount: number }
+);
+
 function summarize(row: AssetRow): AssetSummary {
   return {
     id: row.id,
@@ -104,6 +109,19 @@ async function lockBoardMembership(client: PoolClient, boardId: string, userId: 
 export async function storeBoardImages(
   boardId: string, userId: string, images: readonly NormalizedImage[], signal?: AbortSignal,
 ): Promise<AssetSummary[]> {
+  return storeBoardAssets(boardId, userId, images.map((image) => ({ ...image, mimeType: "image/webp" })), signal);
+}
+
+export async function storeBoardPdf(
+  boardId: string, userId: string, pdf: NormalizedImage & { readonly pageCount: number }, signal: AbortSignal,
+): Promise<AssetSummary> {
+  const [asset] = await storeBoardAssets(boardId, userId, [{ ...pdf, mimeType: "application/pdf" }], signal);
+  return asset;
+}
+
+async function storeBoardAssets(
+  boardId: string, userId: string, images: readonly AssetToStore[], signal?: AbortSignal,
+): Promise<AssetSummary[]> {
   signal?.throwIfAborted();
   const hashes = images.map(({ data }) => createHash("sha256").update(data).digest("hex"));
   const unique = new Map(hashes.map((hash, index) => [hash, images[index]]));
@@ -129,13 +147,13 @@ export async function storeBoardImages(
       for (const [sha256, image] of missing) {
         signal?.throwIfAborted();
         const id = randomUUID();
-        const storageKey = `${id}.webp`;
+        const storageKey = `${id}.${image.mimeType === "application/pdf" ? "pdf" : "webp"}`;
         await storeAsset(storageKey, image.data);
         written.push(storageKey);
         const inserted = await client.query<AssetRow>(
-          `INSERT INTO assets(id, board_id, uploaded_by, storage_key, sha256, mime_type, byte_size, width, height)
-           VALUES ($1, $2, $3, $4, $5, 'image/webp', $6, $7, $8) RETURNING *`,
-          [id, boardId, userId, storageKey, sha256, image.data.length, image.width, image.height],
+          `INSERT INTO assets(id, board_id, uploaded_by, storage_key, sha256, mime_type, byte_size, width, height, page_count)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+          [id, boardId, userId, storageKey, sha256, image.mimeType, image.data.length, image.width, image.height, image.pageCount ?? null],
         );
         assets.set(sha256, summarize(inserted.rows[0]));
       }
@@ -151,7 +169,7 @@ export async function storeBoardImages(
       const cleanup = await Promise.allSettled(written.map((key) => removeStoredAsset(key)));
       if (cleanup.some((result) => result.status === "rejected")) console.error("Asset upload cleanup incomplete");
     } else if (written.length) {
-      // A lost COMMIT response can still mean the images are durable.
+      // A lost COMMIT response can still mean the assets are durable.
       console.error("Asset upload commit uncertain; retained files for recovery", { count: written.length });
     }
     throw error;
@@ -164,7 +182,7 @@ export async function downloadAsset(
   if (!isUuid(assetId)) throw new HttpError(404, "ASSET_NOT_FOUND", "Изображение недоступно.");
   const result = await getPool().query<AssetRow>("SELECT * FROM assets WHERE id = $1", [assetId]);
   const asset = result.rows[0];
-  if (!asset) throw new HttpError(404, "ASSET_NOT_FOUND", "Изображение недоступно.");
+  if (!asset || asset.mime_type === "application/pdf") throw new HttpError(404, "ASSET_NOT_FOUND", "Изображение недоступно.");
   await requireBoardAccess(asset.board_id, userId);
   return createAssetDownloadResponse({
     id: asset.id, storageKey: asset.storage_key, mimeType: asset.mime_type, byteSize: Number(asset.byte_size),

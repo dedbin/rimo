@@ -162,11 +162,13 @@ export type ImageLayer = {
 export type PresentationLayer = XYWH & {
     type: LayerType.Presentation;
     title: string;
-    readonly slides: readonly string[];
     activeSlide: number;
     fill?: Color;
     value?: string;
-};
+} & (
+    | { readonly slides: readonly string[]; readonly pdf?: never }
+    | { readonly pdf: { readonly src: string; readonly pageCount: number }; readonly slides?: never }
+);
 
 export type LinkPreviewLayer = {
   type: LayerType.LinkPreview;

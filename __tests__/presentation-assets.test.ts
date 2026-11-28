@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { storeBoardImages } from "../server/assets";
+import { storeBoardImages, storeBoardPdf } from "../server/assets";
 
 const { query, inTransaction, requireBoardAccess, storeAsset, removeStoredAsset, assertAssetQuota } = vi.hoisted(() => ({
   query: vi.fn(), inTransaction: vi.fn(), requireBoardAccess: vi.fn(), storeAsset: vi.fn(),
@@ -29,14 +29,23 @@ function mockTransaction({ commitError, lockedTable }: { commitError?: Error; lo
     }
     if (sql.includes("FROM board_members")) return { rows: [{ invite_id: "invite" }] };
     if (sql.includes("FROM board_invites")) return { rows: [{ id: "invite" }] };
-    const [id, boardId, , storageKey, sha256, bytes, width, height] = args;
-    return { rows: [{ id, board_id: boardId, storage_key: storageKey, sha256, byte_size: bytes, width, height, mime_type: "image/webp" }] };
+    const [id, boardId, , storageKey, sha256, mimeType, bytes, width, height, pageCount] = args;
+    return { rows: [{ id, board_id: boardId, storage_key: storageKey, sha256, byte_size: bytes, width, height, mime_type: mimeType, page_count: pageCount }] };
   });
 }
 
 afterEach(() => vi.resetAllMocks());
 
 describe("batch presentation storage", () => {
+  it("stores one original with its verified page count and first page dimensions", async () => {
+    mockTransaction();
+    const pdf = { data: Buffer.from("%PDF-1.7"), width: 1127, height: 1600, pageCount: 157 };
+    const asset = await storeBoardPdf("board", "owner", pdf, new AbortController().signal);
+    expect(asset).toMatchObject({ mimeType: "application/pdf", width: 1127, height: 1600, size: pdf.data.length });
+    expect(storeAsset).toHaveBeenCalledExactlyOnceWith(`${asset.id}.pdf`, pdf.data);
+    const insert = query.mock.calls.find(([statement]) => statement.includes("INSERT INTO assets"));
+    expect(insert?.[1].at(-1)).toBe(157);
+  });
   it("charges and writes each unique image once while preserving the slide order", async () => {
     mockTransaction();
     const slides = await storeBoardImages("board", "user", [first, second, first]);

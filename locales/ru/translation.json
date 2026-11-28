@@ -114,16 +114,19 @@
   "presentations": {
     "add": "Добавить презентацию (PDF, PPTX)",
     "drop": "Отпустите файл PDF или PPTX",
-    "uploading": "Подготавливаем слайды…",
+    "uploading": "Загружаем презентацию…",
     "unsupportedFile": "Выберите файл PDF или PPTX.",
-    "fileTooLarge": "Выберите файл размером до 10 МиБ.",
+    "fileTooLarge": "Выберите файл размером до {{max}} МиБ.",
     "uploadError": "Не удалось добавить презентацию.",
     "untitled": "Презентация",
     "controls": "Слайды презентации",
     "previous": "Предыдущий слайд",
     "next": "Следующий слайд",
     "choose": "Перейти к слайду",
-    "page": "Слайд {{current}} из {{total}}"
+    "page": "Слайд {{current}} из {{total}}",
+    "loadingPage": "Загружаем страницу…",
+    "pageError": "Не удалось загрузить страницу.",
+    "retryPage": "Повторить"
   },
   "lineTools": {
     "label": "Линии",

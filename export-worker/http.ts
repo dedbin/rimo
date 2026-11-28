@@ -2,11 +2,12 @@ import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 
-import { MAX_PRESENTATION_FILE_BYTES } from "../lib/board/presentations";
+import { MAX_PDF_PRESENTATION_PAGES, MAX_PRESENTATION_FILE_BYTES, PDF_PRESENTATION_TYPE } from "../lib/board/presentations";
 import { inspectPdf, printPdf } from "./browser";
 import { MAX_PDF_HTML_BYTES, MAX_PDF_JOB_BYTES, PdfJobError } from "./contract";
 import { convertPresentation } from "./presentation";
 import { isPresentationFileType, packPresentationSlides, PRESENTATION_RESULT_TYPE } from "./presentation-contract";
+import { pdfPresentationPageCount, renderPresentationPdfPage, withStagedPresentationPdf } from "./presentation-pdf";
 import { PdfQueue } from "./queue";
 import { renderPdfHtml } from "./render";
 import { localPdfResources } from "./resources";
@@ -76,6 +77,32 @@ async function sendBody(response: ServerResponse, bytes: Buffer, contentType: st
   });
 }
 
+type PresentationPdfRequest = "open" | "inspect" | number;
+
+function parsePresentationPdfRequest(url: string): PresentationPdfRequest | null {
+  if (url === "/open-presentation-pdf") return "open";
+  if (url === "/inspect-presentation-pdf") return "inspect";
+  const page = /^\/presentation-pdf-page\?page=([1-9]\d{0,3})$/.exec(url);
+  return page && Number(page[1]) <= MAX_PDF_PRESENTATION_PAGES ? Number(page[1]) : null;
+}
+
+async function servePresentationPdf(
+  request: IncomingMessage, response: ServerResponse, action: PresentationPdfRequest, signal: AbortSignal,
+): Promise<void> {
+  await withStagedPresentationPdf(request, signal, async (filename, directory) => {
+    if (typeof action !== "number") {
+      const pageCount = await pdfPresentationPageCount(filename, directory, signal, MAX_PDF_PRESENTATION_PAGES);
+      if (action === "inspect") {
+        await sendBody(response, Buffer.from(JSON.stringify({ pageCount })), "application/json", signal);
+        return;
+      }
+      response.setHeader("X-PDF-Page-Count", String(pageCount));
+    }
+    const image = await renderPresentationPdfPage(filename, directory, typeof action === "number" ? action : 1, signal);
+    await sendBody(response, image, "image/webp", signal);
+  });
+}
+
 export function createPdfWorker(token: string): Server {
   if (token.length < 32) throw new Error("PDF_WORKER_TOKEN must contain at least 32 characters");
   const queue = new PdfQueue();
@@ -90,17 +117,23 @@ export function createPdfWorker(token: string): Server {
     if (!authorized(request, token)) { response.writeHead(401); response.end(); return; }
     const preview = /^\/preview\?page=(0|[1-9]\d?)$/.exec(request.url ?? "");
     const importing = request.url === "/import-slides";
+    const presentationPdf = parsePresentationPdfRequest(request.url ?? "");
     const contentType = request.headers["content-type"];
-    if (request.method !== "POST" || (!preview && !importing && !["/inspect", "/render"].includes(request.url ?? ""))) {
+    if (request.method !== "POST" || (!preview && !importing && !presentationPdf && !["/inspect", "/render"].includes(request.url ?? ""))) {
       response.writeHead(404); response.end(); return;
     }
     const presentationType = importing && isPresentationFileType(contentType) ? contentType : null;
-    if (importing ? !presentationType : contentType !== "application/json") { response.writeHead(415); response.end(); return; }
+    const validType = presentationPdf ? contentType === PDF_PRESENTATION_TYPE : importing ? presentationType !== null : contentType === "application/json";
+    if (!validType) { response.writeHead(415); response.end(); return; }
     const cancelled = new AbortController();
     const cancel = (): void => { if (!response.writableFinished) cancelled.abort(new PdfJobError(499, "PDF_CANCELLED", "Экспорт отменён.")); };
     request.once("aborted", cancel);
     response.once("close", cancel);
     void queue.run(async (signal) => {
+      if (presentationPdf) {
+        await servePresentationPdf(request, response, presentationPdf, signal);
+        return;
+      }
       if (presentationType) {
         const source = await readBody(request, signal, MAX_PRESENTATION_FILE_BYTES,
           new PdfJobError(413, "PRESENTATION_TOO_LARGE", "Размер файла превышает 10 МиБ."));
@@ -129,7 +162,7 @@ export function createPdfWorker(token: string): Server {
         response.writeHead(200, { "Content-Type": "application/pdf", "Content-Length": bytes.byteLength });
         response.end(bytes);
       }
-    }, cancelled.signal).catch((error: unknown) => errorResponse(response, error, importing)).finally(() => {
+    }, cancelled.signal).catch((error: unknown) => errorResponse(response, error, importing || presentationPdf !== null)).finally(() => {
       request.off("aborted", cancel);
       response.off("close", cancel);
     });

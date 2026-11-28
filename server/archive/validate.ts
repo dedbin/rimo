@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFile, rm } from "node:fs/promises";
+import { open, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
@@ -8,13 +8,15 @@ import * as Y from "yjs";
 
 import { validateDocument, validateLegacyDocument } from "../../collaboration-server/document";
 import { DEFAULT_LIMITS } from "../../collaboration-server/types";
+import { PDF_PRESENTATION_TYPE } from "../../lib/board/presentations";
 import { migrateBoardDocument } from "../../lib/board/rich-text/document";
 import { getServerConfig } from "../config";
 import { HttpError } from "../http-error";
+import { inspectPdfSourceFile } from "../pdf-presentation-worker";
 
 import { invalidArchive, isRecord, parseManifest, verifyFile } from "./format";
 import type { ArchiveAsset, ArchiveManifest } from "./format";
-import { portableBoard, remapAssets, referencedAssets } from "./portable";
+import { assertArchiveAssets, portableBoard, remapAssets } from "./portable";
 import { extractArchiveEntry, openArchive, readArchiveEntry } from "./zip";
 
 export interface StagedAsset {
@@ -25,6 +27,8 @@ export interface StagedAsset {
   bytes: number;
   width: number;
   height: number;
+  mimeType: ArchiveAsset["mimeType"];
+  pageCount: number | null;
 }
 
 export interface ValidatedArchive {
@@ -47,6 +51,20 @@ async function checkImage(file: string, expected: ArchiveAsset): Promise<void> {
     if (error instanceof Error && "code" in error && error.code === "INVALID_ARCHIVE") throw error;
     throw invalidArchive("В архиве есть повреждённое изображение.");
   }
+}
+
+async function checkAsset(file: string, asset: ArchiveAsset, signal: AbortSignal): Promise<void> {
+  if (asset.mimeType === "image/webp") return checkImage(file, asset);
+  const handle = await open(file, "r");
+  const header = Buffer.alloc(Math.min(asset.bytes, 1024));
+  const { bytesRead } = await handle.read(header, 0, header.length, 0).finally(() => handle.close());
+  if (!header.subarray(0, bytesRead).includes(Buffer.from("%PDF-"))) throw invalidArchive("В архиве есть повреждённый PDF.");
+  const pageCount = await inspectPdfSourceFile(file, asset.bytes, signal).catch((error: unknown) => {
+    signal.throwIfAborted();
+    if (error instanceof HttpError && (error.status === 429 || error.status >= 500)) throw error;
+    throw invalidArchive("Не удалось прочитать PDF из архива.");
+  });
+  if (pageCount !== asset.pageCount) throw invalidArchive("Количество страниц PDF не совпадает с архивом.");
 }
 
 export async function validateArchiveFile(filename: string, directory: string, signal: AbortSignal): Promise<ValidatedArchive> {
@@ -76,8 +94,7 @@ export async function validateArchiveFile(filename: string, directory: string, s
     if (!isDeepStrictEqual(view, JSON.parse(portableBoard(document).toString("utf8")))) {
       throw invalidArchive("JSON-представление не совпадает с совместным документом.");
     }
-    const manifestIds = new Set(manifest.assets.map((asset) => asset.id));
-    if ([...referencedAssets(document)].some((id) => !manifestIds.has(id))) throw invalidArchive("В архиве не хватает изображения доски.");
+    assertArchiveAssets(document, manifest.assets);
 
     const assets: StagedAsset[] = [];
     const byHash = new Map<string, StagedAsset>();
@@ -85,21 +102,24 @@ export async function validateArchiveFile(filename: string, directory: string, s
     for (const asset of manifest.assets) {
       signal.throwIfAborted();
       const entry = entries.get(asset.path);
-      if (!entry) throw invalidArchive("В архиве не хватает изображения.");
-      const file = path.join(directory, `asset-${randomUUID()}.webp`);
+      if (!entry) throw invalidArchive("В архиве не хватает файла доски.");
+      const extension = asset.mimeType === PDF_PRESENTATION_TYPE ? "pdf" : "webp";
+      const file = path.join(directory, `asset-${randomUUID()}.${extension}`);
       await extractArchiveEntry(zip, entry, file, asset, signal);
+      const pageCount = asset.pageCount ?? null;
       const duplicate = byHash.get(asset.sha256);
       if (duplicate) {
-        if (duplicate.width !== asset.width || duplicate.height !== asset.height || duplicate.bytes !== asset.bytes) throw invalidArchive();
+        if (duplicate.width !== asset.width || duplicate.height !== asset.height || duplicate.bytes !== asset.bytes ||
+            duplicate.mimeType !== asset.mimeType || duplicate.pageCount !== pageCount) throw invalidArchive();
         replacements.set(asset.id, duplicate.id);
         await rm(file);
         continue;
       }
-      await checkImage(file, asset);
+      await checkAsset(file, asset, signal);
       const id = randomUUID();
       const staged: StagedAsset = {
-        id, file, storageKey: `${id}.webp`, sha256: asset.sha256, bytes: asset.bytes,
-        width: asset.width, height: asset.height,
+        id, file, storageKey: `${id}.${extension}`, sha256: asset.sha256, bytes: asset.bytes,
+        width: asset.width, height: asset.height, mimeType: asset.mimeType, pageCount,
       };
       assets.push(staged);
       byHash.set(asset.sha256, staged);

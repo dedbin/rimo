@@ -2,6 +2,7 @@ import * as Y from "yjs";
 
 import { normalizeLayerOrder, parseLayer } from "../../lib/board/model";
 import { boardImageAssetId, layerAssetSources } from "../../lib/board/asset-references";
+import { PDF_PRESENTATION_TYPE } from "../../lib/board/presentations";
 import { getRichTextJson } from "../../lib/board/rich-text/document";
 import { FRAME_ORDER_ROOT, FRAME_ROOT, normalizeFrameOrder, parseFrame } from "../../lib/board/frames";
 import type { BoardFrame } from "../../lib/board/frames";
@@ -9,6 +10,7 @@ import { LayerType } from "../../types/board-canvas";
 import type { Layer } from "../../types/board-canvas";
 
 import { invalidArchive, MAX_PORTABLE_BYTES } from "./format";
+import type { ArchiveAsset } from "./format";
 
 export function portableBoard(document: Y.Doc): Buffer {
   const layers = new Map<string, Layer>();
@@ -41,21 +43,28 @@ export function portableBoard(document: Y.Doc): Buffer {
   return result;
 }
 
-export function referencedAssets(document: Y.Doc): ReadonlySet<string> {
-  const ids = new Set<string>();
+export function assertArchiveAssets(document: Y.Doc, assets: readonly ArchiveAsset[]): void {
+  const available = new Map(assets.map((asset) => [asset.id, asset]));
   for (const value of document.getMap("layers").values()) {
     if (!(value instanceof Y.Map)) continue;
     const layer = parseAssetLayer(value);
     if (!layer) continue;
-    for (const source of layerAssetSources(layer)) ids.add(assetId(source));
+    const pdf = layer.type === LayerType.Presentation ? layer.pdf : undefined;
+    const mimeType = pdf ? PDF_PRESENTATION_TYPE : "image/webp";
+    for (const source of layerAssetSources(layer)) {
+      const asset = available.get(assetId(source));
+      if (!asset) throw invalidArchive("В архиве не хватает файла доски.");
+      if (asset.mimeType !== mimeType || asset.pageCount !== pdf?.pageCount) {
+        throw invalidArchive("Параметры файла не совпадают с документом доски.");
+      }
+    }
   }
-  return ids;
 }
 
 export function remapAssets(document: Y.Doc, assets: ReadonlyMap<string, string>): void {
   const remap = (source: string) => {
     const newId = assets.get(assetId(source));
-    if (!newId) throw invalidArchive("В архиве не хватает изображения доски.");
+    if (!newId) throw invalidArchive("В архиве не хватает файла доски.");
     return `/api/assets/${newId}`;
   };
   document.transact(() => {
@@ -63,7 +72,10 @@ export function remapAssets(document: Y.Doc, assets: ReadonlyMap<string, string>
       if (!(value instanceof Y.Map)) continue;
       const layer = parseAssetLayer(value);
       if (layer?.type === LayerType.Image) value.set("src", remap(layer.src));
-      if (layer?.type === LayerType.Presentation) value.set("slides", layer.slides.map(remap));
+      if (layer?.type === LayerType.Presentation) {
+        if (layer.pdf) value.set("pdf", { ...layer.pdf, src: remap(layer.pdf.src) });
+        else value.set("slides", layer.slides.map(remap));
+      }
     }
   });
 }
@@ -72,12 +84,12 @@ function parseAssetLayer(value: Y.Map<unknown>): Layer | null {
   const type = value.get("type");
   if (type !== LayerType.Image && type !== LayerType.Presentation) return null;
   const layer = parseLayer(value.toJSON());
-  if (!layer) throw invalidArchive("В документе есть некорректная ссылка на изображение.");
+  if (!layer) throw invalidArchive("В документе есть некорректная ссылка на файл доски.");
   return layer;
 }
 
 function assetId(source: string): string {
   const id = boardImageAssetId(source);
-  if (!id) throw invalidArchive("В документе есть некорректная ссылка на изображение.");
+  if (!id) throw invalidArchive("В документе есть некорректная ссылка на файл доски.");
   return id;
 }

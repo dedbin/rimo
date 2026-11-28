@@ -4,7 +4,7 @@ import { access, lstat, opendir, realpath, statfs, unlink } from "node:fs/promis
 import path from "node:path";
 
 export const MIN_ORPHAN_AGE_MS = 24 * 60 * 60 * 1000;
-export const OWNED_ASSET_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(webp|png|jpeg|gif)$/;
+export const OWNED_ASSET_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(webp|png|jpeg|gif|pdf)$/;
 const NANOSECONDS_PER_MS = BigInt(1_000_000);
 
 export class OperationsError extends Error {

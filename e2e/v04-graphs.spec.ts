@@ -200,10 +200,10 @@ test("graphs, inequalities and separate discontinuous branches survive clipboard
   test.setTimeout(120_000);
   await openBoard(page, await scenario.createBoard("E2E v0.4: исходный график"));
   await insertGraph(page);
-  await formula(page, 1).fill("y = 1/x");
+  await formula(page, 1).fill(String.raw`y = \frac{1}{\left|x\right|}`);
   await formula(page, 2).fill("y >= x^2 - 1");
   await page.getByRole("button", { name: "Добавить формулу", exact: true }).click();
-  await formula(page, 3).fill("x < 2");
+  await formula(page, 3).fill("x^2 + y^2 < 4");
   await expect(graphs(page).locator('[data-graph-expression="parabola"] > path')).toHaveCount(2);
   await expect(graphs(page).locator('[data-graph-shading="true"]')).toHaveCount(2);
   await saved(page);
@@ -229,6 +229,7 @@ test("graphs, inequalities and separate discontinuous branches survive clipboard
   await expect(preview.locator('[data-graph-plot="true"]')).toHaveCount(1);
   await expect(preview.locator('[data-graph-expression="parabola"] > path')).toHaveCount(2);
   await expect(preview.locator('[data-graph-shading="true"]')).toHaveCount(2);
+  await expect(preview.locator('[data-graph-axis="xy"] path[stroke-dasharray]')).toHaveCount(1);
   const acceptance = page.getByLabel("Я проверил масштаб и границы всех страниц", { exact: true });
   if (await acceptance.count()) await acceptance.check();
   const pdfEvent = page.waitForEvent("download");
@@ -255,6 +256,44 @@ test("graphs, inequalities and separate discontinuous branches survive clipboard
   expect(await copiedGraph(page)).toEqual(pasted);
   await expect(graphs(page).locator('[data-graph-expression="parabola"] > path')).toHaveCount(2);
   await expect(graphs(page).locator('[data-graph-shading="true"]')).toHaveCount(2);
+});
+
+test("formula tools and shared sliders update the plot and preserve the source after reload", async ({ page, scenario }) => {
+  const boardId = await scenario.createBoard("E2E: модули, корни и коэффициенты");
+  await openBoard(page, boardId);
+  const guest = await scenario.guest(await invitation(page, "editor"), "Ученик с формулами");
+  await insertGraph(page);
+  const input = formula(page, 1);
+  await input.fill("y = x");
+  await input.press("End");
+  await input.press("Shift+ArrowLeft");
+  await page.getByRole("button", { name: "Знаки и примеры", exact: true }).click();
+  await page.getByRole("button", { name: "Модуль", exact: true }).click();
+  await expect(input).toHaveValue("y = |x|");
+  expect(await input.evaluate((field: HTMLInputElement) => field.value.slice(field.selectionStart!, field.selectionEnd!))).toBe("x");
+
+  const source = String.raw`y = a\sqrt[3]{x}`;
+  await input.fill(source);
+  await page.getByRole("button", { name: "Добавить a", exact: true }).click();
+  await expect(input).toHaveAttribute("aria-invalid", "false");
+  await formula(page, 3).press("Enter");
+  await expect(formula(page, 4)).toBeFocused();
+  await formula(page, 4).fill("(2, 3)");
+  await expect(graphs(guest).locator('[data-graph-point="true"] circle')).toBeVisible();
+  const curve = graphs(page).locator('[data-graph-expression="parabola"] path');
+  const original = await curve.getAttribute("d");
+  await openEditor(guest);
+  await guest.getByRole("slider", { name: "Параметр a", exact: true }).press("ArrowRight");
+  await expect(formula(page, 3)).toHaveValue("a = 1.1");
+  await expect(curve).not.toHaveAttribute("d", original!);
+  await saved(guest);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await saved(page);
+  await openEditor(page);
+  await expect(formula(page, 1)).toHaveValue(source);
+  await expect(formula(page, 3)).toHaveValue("a = 1.1");
+  await expect(editor(page).locator('[data-graph-expression-id="parabola"] .katex')).toBeVisible();
+  await expect(editor(page).locator('[data-graph-expression-id="parabola"] mroot')).toHaveCount(1);
 });
 
 test("phone and tablet keep long-title actions and the whole graph visible while its editor stays usable", async ({ page, scenario }, info) => {
@@ -294,6 +333,7 @@ test("phone and tablet keep long-title actions and the whole graph visible while
   await expect(navigate).toHaveAttribute("aria-pressed", "true");
   await navigate.click();
   await expect(navigate).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Область и сетка", exact: true }).click();
   await page.getByLabel("Показывать сетку", { exact: true }).scrollIntoViewIfNeeded();
   await expect(page.getByLabel("Показывать сетку", { exact: true })).toBeInViewport({ ratio: 0.95 });
   await page.screenshot({ path: info.outputPath("v04-phone-editor.png") });
@@ -322,6 +362,7 @@ test("repeated graph zoom has compact decimal fields and preserves deliberate co
   await openBoard(page, boardId);
   await insertGraph(page);
   await expect(editor(page)).not.toContainText("Угол блока сохраняет пропорции.");
+  await page.getByRole("button", { name: "Область и сетка", exact: true }).click();
   const zoomIn = page.getByRole("button", { name: "Приблизить график", exact: true });
   const zoomOut = page.getByRole("button", { name: "Отдалить график", exact: true });
   await zoomIn.scrollIntoViewIfNeeded();
@@ -346,6 +387,7 @@ test("repeated graph zoom has compact decimal fields and preserves deliberate co
   await page.reload({ waitUntil: "domcontentloaded" });
   await saved(page);
   await openEditor(page);
+  await page.getByRole("button", { name: "Область и сетка", exact: true }).click();
   await expect(page.getByLabel("Минимум X", { exact: true })).toHaveValue("-5.12");
   await expect(page.getByLabel("Минимум Y", { exact: true })).toHaveValue("-4.123456789012345");
 });

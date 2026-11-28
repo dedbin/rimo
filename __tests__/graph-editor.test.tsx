@@ -40,6 +40,9 @@ afterEach(() => { cleanup(); board.destroy(); });
 describe("graph editor", () => {
   it("keeps repeated zoom steps compact and reversible without changing untouched precision", () => {
     setup();
+    const axes = screen.getByRole("button", { name: "Область и сетка" });
+    expect(axes.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(axes);
     expect(screen.queryByText("Угол блока сохраняет пропорции. Боковая ручка меняет ширину или высоту.")).toBeNull();
     const zoomIn = screen.getByRole("button", { name: "Приблизить график" });
     const zoomOut = screen.getByRole("button", { name: "Отдалить график" });
@@ -96,6 +99,8 @@ describe("graph editor", () => {
 
   it("validates range drafts before saving and preserves them while formulas change", () => {
     setup();
+    const axes = screen.getByRole("button", { name: "Область и сетка" });
+    fireEvent.click(axes);
     const initial = { ...graph().graph.viewport };
     fireEvent.change(screen.getByLabelText("Минимум X"), { target: { value: "20" } });
     fireEvent.click(screen.getByRole("button", { name: "Применить границы" }));
@@ -103,7 +108,9 @@ describe("graph editor", () => {
     expect(graph().graph.viewport).toEqual(initial);
 
     fireEvent.change(screen.getByLabelText("Минимум X"), { target: { value: "-12" } });
+    fireEvent.click(axes);
     fireEvent.change(screen.getByLabelText("Формула 1"), { target: { value: "y = sin(x)" } });
+    fireEvent.click(axes);
     expect((screen.getByLabelText("Минимум X") as HTMLInputElement).value).toBe("-12");
     expect(graph().graph.viewport).toEqual(initial);
     fireEvent.keyDown(screen.getByLabelText("Максимум X"), { key: "Enter" });
@@ -114,6 +121,32 @@ describe("graph editor", () => {
     expect(graph().graph.viewport.xMax - graph().graph.viewport.xMin).toBeCloseTo(16);
     fireEvent.click(screen.getByLabelText("Показывать сетку"));
     expect(graph().graph.showGrid).toBe(false);
+  });
+
+  it("wraps only the selected part of a formula and keeps the caret inside the inserted template", () => {
+    setup();
+    const input = screen.getByLabelText<HTMLInputElement>("Формула 1");
+    fireEvent.change(input, { target: { value: "y = x + 2" } });
+    act(() => input.focus());
+    input.setSelectionRange(4, 5);
+    fireEvent.click(screen.getByRole("button", { name: "Знаки и примеры" }));
+    fireEvent.click(screen.getByRole("button", { name: "Модуль" }));
+    expect(graph().graph.expressions.parabola.formula).toBe("y = |x| + 2");
+    expect(document.activeElement).toBe(input);
+    expect(input.selectionStart).toBe(5);
+    expect(input.selectionEnd).toBe(6);
+    expect(input.getAttribute("aria-invalid")).toBe("false");
+  });
+
+  it("suggests a missing parameter and stores changes to its slider in the formula", () => {
+    setup();
+    const input = screen.getByLabelText("Формула 1");
+    fireEvent.change(input, { target: { value: "y = a|x|" } });
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Добавить a" }));
+    expect(input.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.change(screen.getByRole("slider", { name: "Параметр a" }), { target: { value: "2.5" } });
+    expect(screen.getByLabelText<HTMLInputElement>("Формула 3").value).toBe("a = 2.5");
   });
 
   it("keeps board shortcuts out of the panel and exits graph navigation before closing on Escape", () => {

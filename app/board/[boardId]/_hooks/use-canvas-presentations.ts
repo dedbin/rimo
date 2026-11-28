@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { useTranslation } from "@/hooks/use-translation";
 import { uploadBoardPresentation } from "@/lib/board/assets-client";
 import { isEditingTarget, transferFiles } from "@/lib/board/clipboard";
-import { MAX_PRESENTATION_FILE_BYTES, MAX_PRESENTATION_TITLE_LENGTH, presentationFileType } from "@/lib/board/presentations";
+import { MAX_PRESENTATION_TITLE_LENGTH, presentationFileMaxBytes, presentationFileType } from "@/lib/board/presentations";
 import { useBoardRuntime } from "@/lib/collaboration/react";
 import { pointerEventToCanvasPoint } from "@/lib/utils";
 import { LayerType, type Camera, type Point, type XYWH } from "@/types/board-canvas";
@@ -63,17 +63,22 @@ export function useCanvasPresentations({ svgRef, cameraRef, animateCameraTo, isC
   const importFile = useCallback(async (file: File, signal: AbortSignal, dropPoint?: Point): Promise<string[]> => {
     const type = presentationFileType(file.name, file.type);
     if (!type) throw new Error(t("presentations.unsupportedFile"));
-    if (file.size > MAX_PRESENTATION_FILE_BYTES) throw new Error(t("presentations.fileTooLarge"));
-    const slides = await uploadBoardPresentation(runtime.session.board.id, file, type, t("presentations.uploadError"), signal);
+    const maxBytes = presentationFileMaxBytes(type);
+    if (file.size > maxBytes) throw new Error(t("presentations.fileTooLarge", { max: maxBytes / (1024 * 1024) }));
+    const presentation = await uploadBoardPresentation(runtime.session.board.id, file, type, t("presentations.uploadError"), signal);
     if (signal.aborted || !runtime.board.canEdit) return [];
     const { x, y, scale } = cameraRef.current;
     const { width, height } = measure();
     const viewport = { x: -x / scale, y: -y / scale, width: width / scale, height: height / scale };
     const decks = [...runtime.board.getSnapshot().layers.values()].filter((layer) => layer.type === LayerType.Presentation);
     const title = file.name.replace(/\.(pdf|pptx)$/i, "").trim().slice(0, MAX_PRESENTATION_TITLE_LENGTH);
+    const first = presentation.pdf ? presentation.pdf.asset : presentation.slides[0];
+    const pages = presentation.pdf
+      ? { pdf: { src: first.url, pageCount: presentation.pdf.pageCount } }
+      : { slides: presentation.slides.map((asset) => asset.url) };
     return runtime.board.insert([{
-      ...placePresentation(slides[0], viewport, decks, dropPoint), type: LayerType.Presentation,
-      title: title || t("presentations.untitled"), slides: slides.map((asset) => asset.url), activeSlide: 0,
+      ...placePresentation(first, viewport, decks, dropPoint), ...pages, type: LayerType.Presentation,
+      title: title || t("presentations.untitled"), activeSlide: 0,
     }]);
   }, [cameraRef, measure, runtime, t]);
 
