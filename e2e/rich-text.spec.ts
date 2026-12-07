@@ -54,3 +54,32 @@ test("rich text, math and Markdown survive two editors, local undo and reload", 
   await expect(texts(page).locator("[data-math-source] .katex")).toHaveCount(2);
   await expect.poll(() => texts(page).locator("[data-math-source]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-math-source")))).toContain("\\frac{1}{2}");
 });
+
+test("keyboard tool activation closes the text editor beside a compact toolbar", async ({ page, scenario }) => {
+  const width = 390;
+  await page.setViewportSize({ width, height: 800 });
+  await openBoard(page, await scenario.createBoard("E2E клавиатура и панель текста"));
+  await page.getByRole("button", { name: /^Текст \(/ }).click();
+  await page.mouse.click(125, 410);
+  const block = texts(page);
+  await block.dblclick();
+  const editor = page.getByRole("textbox", { name: "Текст на доске", exact: true });
+  await editor.pressSequentially("Проба");
+
+  const formatting = page.locator("[data-board-id] > [data-board-text-toolbar]");
+  const tools = await page.locator("[data-board-toolbar]").boundingBox();
+  if (!tools) throw new Error("Expected the board toolbar to be visible");
+  await expect.poll(async () => (await formatting.boundingBox())?.x).toBeGreaterThan(tools.x + tools.width);
+  await expect.poll(async () => {
+    const box = await formatting.boundingBox();
+    return box ? box.x + box.width : Infinity;
+  }).toBeLessThanOrEqual(width);
+
+  const marker = page.getByRole("button", { name: "Маркер", exact: true });
+  await marker.press("Enter");
+  await expect(marker).toHaveAttribute("aria-pressed", "true");
+  await expect(editor).toHaveCount(0, { timeout: 3000 });
+  await expect(formatting).toHaveCount(0);
+  await expect(block).toContainText("Проба");
+  await saved(page);
+});

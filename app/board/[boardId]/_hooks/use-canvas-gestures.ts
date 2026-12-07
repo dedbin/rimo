@@ -188,6 +188,11 @@ export function useCanvasGestures({ svgRef, cameraRef, updateCamera, color, penC
     touch.cancelNavigation();
     setCanvasState({ mode: BoardCanvasMode.None });
   });
+  const activateTool = useEvent((next: BoardCanvasState) => {
+    if (active.current) cancel();
+    if (runtime.getSelf().presence.selection.length) runtime.updatePresence({ selection: [] });
+    setCanvasState(next);
+  });
 
   useEffect(() => {
     let writable = runtime.board.canEdit;
@@ -362,7 +367,7 @@ export function useCanvasGestures({ svgRef, cameraRef, updateCamera, color, penC
   }, [touch]);
 
   const isIdle = useEvent(() => !active.current && state.current.mode === BoardCanvasMode.None);
-  return { canvasState, setCanvasState, preview, cancel, refreshPointer, canAutoPan, isIdle, onPointerDown, onLayerPointerDown,
+  return { canvasState, activateTool, preview, cancel, refreshPointer, canAutoPan, isIdle, onPointerDown, onLayerPointerDown,
     onPointerDownCapture: (event: PointerEvent<SVGSVGElement>) => touch.onPointerDownCapture(event, active.current?.pointerType),
     pencilStyle: { color: active.current?.penColor ?? penColor, size: active.current?.penSize ?? penSize },
     onResizeHandlePointerDown, onLineEndpointPointerDown, onPointerMove, onPointerUp, onPointerCancel,

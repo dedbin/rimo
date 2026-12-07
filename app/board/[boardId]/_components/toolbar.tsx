@@ -31,7 +31,7 @@ import styles from "./toolbar.module.css";
 
 interface BoardToolbarProps {
   canvasState: BoardCanvasState;
-  setCanvasState: (canvasState: BoardCanvasState) => void;
+  activateTool: (canvasState: BoardCanvasState) => void;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
@@ -49,7 +49,7 @@ interface BoardToolbarProps {
 
 export const BoardToolbar = ({
   canvasState,
-  setCanvasState,
+  activateTool,
   undo,
   redo,
   canUndo,
@@ -67,24 +67,24 @@ export const BoardToolbar = ({
   const { t } = useTranslation();
   const laser = <ToolButton label="Лазерная указка" icon={Crosshair}
     isActive={canvasState.mode === BoardCanvasMode.Laser}
-    onClick={() => setCanvasState({ mode: BoardCanvasMode.Laser })} />;
+    onClick={() => activateTool({ mode: BoardCanvasMode.Laser })} />;
 
-  if (readOnly) return <div className={styles.toolbar}>
+  if (readOnly) return <div data-board-toolbar className={styles.toolbar}>
     <div className={`${styles.tools} rounded-md bg-white shadow-md`}>
       <ToolButton label={t("toolbar.select")} icon={MousePointer2}
         isActive={canvasState.mode === BoardCanvasMode.None}
-        onClick={() => setCanvasState({ mode: BoardCanvasMode.None })} />
+        onClick={() => activateTool({ mode: BoardCanvasMode.None })} />
       {laser}
     </div>
   </div>;
 
   return (
-    <div className={styles.toolbar}>
+    <div data-board-toolbar className={styles.toolbar}>
       <div className={`${styles.tools} bg-white rounded-md shadow-md`}>
         <ToolButton
           label={t("toolbar.select")}
           icon={MousePointer2}
-          onClick={() => setCanvasState({ mode: BoardCanvasMode.None })}
+          onClick={() => activateTool({ mode: BoardCanvasMode.None })}
           isActive={
             [
               BoardCanvasMode.None,
@@ -101,7 +101,7 @@ export const BoardToolbar = ({
           label={`${t("toolbar.text")} (Ctrl+T)`}
           icon={Type}
           onClick={() =>
-            setCanvasState({
+            activateTool({
               mode: BoardCanvasMode.Inserting,
               layerType: LayerType.Text,
             })
@@ -114,7 +114,7 @@ export const BoardToolbar = ({
 
         <div className={styles.pen}>
           <PenTool active={canvasState.mode === BoardCanvasMode.Pencil} color={selectedPenColor} size={selectedPenSize}
-            onActivate={() => setCanvasState({ mode: BoardCanvasMode.Pencil })}
+            onActivate={() => activateTool({ mode: BoardCanvasMode.Pencil })}
             onColorChange={onPenColorChange} onSizeChange={onPenSizeChange} />
         </div>
 
@@ -125,7 +125,7 @@ export const BoardToolbar = ({
           icon={EraserIcon}
           isActive={canvasState.mode === BoardCanvasMode.Eraser}
           onClick={() =>
-            setCanvasState({
+            activateTool({
               mode: BoardCanvasMode.Eraser,
             })
           }
@@ -135,7 +135,7 @@ export const BoardToolbar = ({
           label={`${t("toolbar.stickers")} (Ctrl+S)`}
           icon={StickyNote}
           onClick={() =>
-            setCanvasState({
+            activateTool({
               mode: BoardCanvasMode.Inserting,
               layerType: LayerType.Sticker,
             })
@@ -150,7 +150,7 @@ export const BoardToolbar = ({
           label={`${t("toolbar.rectangle")} (Ctrl+R)`}
           icon={Square}
           onClick={() =>
-            setCanvasState({
+            activateTool({
               mode: BoardCanvasMode.Inserting,
               layerType: LayerType.Rectangle,
             })
@@ -165,7 +165,7 @@ export const BoardToolbar = ({
           label={`${t("toolbar.ellipse")} (Ctrl+O)`}
           icon={Circle}
           onClick={() =>
-            setCanvasState({
+            activateTool({
               mode: BoardCanvasMode.Inserting,
               layerType: LayerType.Ellipse,
             })
@@ -176,10 +176,10 @@ export const BoardToolbar = ({
           }
         />
 
-        <LineTool canvasState={canvasState} setCanvasState={setCanvasState} />
+        <LineTool canvasState={canvasState} activateTool={activateTool} />
 
         <ToolButton label="График" icon={ChartSpline}
-          onClick={() => setCanvasState({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Graph })}
+          onClick={() => activateTool({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Graph })}
           isActive={canvasState.mode === BoardCanvasMode.Inserting && canvasState.layerType === LayerType.Graph} />
 
         <ToolButton

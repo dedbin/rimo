@@ -50,7 +50,7 @@ function mountClipboard(target: BoardDocument) {
   } as unknown as BoardRuntime;
   const wrapper = ({ children }: PropsWithChildren) => <BoardRuntimeContext.Provider value={runtime}>{children}</BoardRuntimeContext.Provider>;
   return { ...renderHook(() => useCanvasClipboard({
-    color, cancel: () => {}, setCanvasState: () => {}, onPastePresentations,
+    color, cancel: () => {}, activateTool: () => {}, onPastePresentations,
   }), { wrapper }), updatePresence, onPastePresentations,
     notifyState: () => listeners.forEach((listener) => listener()), listeners };
 }

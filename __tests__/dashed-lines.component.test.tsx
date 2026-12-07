@@ -30,7 +30,7 @@ const color = { r: 15, g: 23, b: 42 };
 function PersonalLineTool() {
   const [state, setState] = useState<BoardCanvasState>({ mode: BoardCanvasMode.None });
   return <>
-    <LineTool canvasState={state} setCanvasState={setState} />
+    <LineTool canvasState={state} activateTool={setState} />
     <button onClick={() => setState({ mode: BoardCanvasMode.None })}>Другой инструмент</button>
     <output data-testid="line-state">{JSON.stringify(state)}</output>
   </>;
@@ -65,14 +65,14 @@ describe("line style before construction", () => {
   });
 
   it("shows the solid default after a shortcut activates a line without an explicit style", () => {
-    const setCanvasState = vi.fn();
-    const view = render(<LineTool canvasState={{ mode: BoardCanvasMode.None }} setCanvasState={setCanvasState} />);
+    const activateTool = vi.fn();
+    const view = render(<LineTool canvasState={{ mode: BoardCanvasMode.None }} activateTool={activateTool} />);
     openTool();
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Пунктирная" }));
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
-    view.rerender(<LineTool canvasState={{ mode: BoardCanvasMode.Pencil }} setCanvasState={setCanvasState} />);
+    view.rerender(<LineTool canvasState={{ mode: BoardCanvasMode.Pencil }} activateTool={activateTool} />);
     view.rerender(<LineTool canvasState={{ mode: BoardCanvasMode.Inserting, layerType: LayerType.Line, lineKind: "segment" }}
-      setCanvasState={setCanvasState} />);
+      activateTool={activateTool} />);
     openTool();
     expect(screen.getByRole("menuitemradio", { name: "Сплошная" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("menuitemradio", { name: "Пунктирная" }).getAttribute("aria-checked")).toBe("false");

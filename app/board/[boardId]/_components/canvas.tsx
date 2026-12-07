@@ -3,9 +3,10 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useBoardHistory, useBoardRuntime, useBoardSnapshot, useConnectionState, useLayer, useOthers, usePencilDraft, useSelection } from "@/lib/collaboration/react";
+import { useEvent } from "@/lib/collaboration/use-event";
 import { getBounds, intersectsViewport } from "@/lib/board/geometry";
 import { connectionIdToColor, rgbToCss } from "@/lib/utils";
-import { BoardCanvasMode, Color, LayerType } from "@/types/board-canvas";
+import { BoardCanvasMode, BoardCanvasState, Color, LayerType } from "@/types/board-canvas";
 import { useCanvasCamera } from "../_hooks/use-canvas-camera";
 import { useCanvasClipboard } from "../_hooks/use-canvas-clipboard";
 import { useCanvasPresentations } from "../_hooks/use-canvas-presentations";
@@ -66,12 +67,16 @@ function BoardCanvasContent({ boardId }: { boardId: string }) {
   stopFollowingRef.current = follow.stopFollowing;
   const gestures = useCanvasGestures({ svgRef, cameraRef, updateCamera,
     color: lastUsedColor, penColor: pen.color, penSize: pen.size });
+  const activateTool = useEvent((next: BoardCanvasState) => {
+    if (textEditor.activeId) textEditor.deactivate();
+    gestures.activateTool(next);
+  });
   const canEdit = runtime.board.canEdit && connection.synced && !connection.error;
   const { importPresentations, dropHint, dropHandlers } = useCanvasPresentations({
     svgRef, cameraRef, animateCameraTo, isCanvasIdle: gestures.isIdle, canEdit,
   });
   const { insertImage } = useCanvasClipboard({
-    color: lastUsedColor, cancel: gestures.cancel, setCanvasState: gestures.setCanvasState,
+    color: lastUsedColor, cancel: gestures.cancel, activateTool,
     onPastePresentations: importPresentations,
   });
   const { canvasState, preview } = gestures;
@@ -195,15 +200,13 @@ function BoardCanvasContent({ boardId }: { boardId: string }) {
       }} /><SessionTimer />
     </div>
     {connection.synced && !connection.error && <BoardToolbar readOnly={!canEdit}
-      canvasState={canvasState} setCanvasState={gestures.setCanvasState}
+      canvasState={canvasState} activateTool={activateTool}
       undo={history.undo} redo={history.redo} canUndo={history.canUndo} canRedo={history.canRedo}
       selectedPenColor={pen.color} onPenColorChange={pen.setColor}
       selectedPenSize={pen.size} onImageUpload={insertImage} onPresentationUpload={(file) => {
         gestures.cancel();
         return importPresentations([file]);
-      }} onPenSizeChange={(size) => {
-        pen.setSize(size); gestures.setCanvasState({ mode: BoardCanvasMode.Pencil });
-      }} camera={camera} animateCameraTo={animateCameraTo} />}
+      }} onPenSizeChange={pen.setSize} camera={camera} animateCameraTo={animateCameraTo} />}
     {canEdit && !laserMode && preview.ids.length === 0 && !preview.line && (selectedLayer?.type === LayerType.Text || selectedLayer?.type === LayerType.Sticker
       ? <TextSelectionTools camera={camera} setLastUsedColor={setLastUsedColor} />
       : <SelectionTools camera={camera} setLastUsedColor={setLastUsedColor} />)}

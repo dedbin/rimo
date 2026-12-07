@@ -14,11 +14,11 @@ import { useBoardInsertion } from "./use-board-insertion";
 interface Options {
   color: Color;
   cancel: () => void;
-  setCanvasState: (state: BoardCanvasState) => void;
+  activateTool: (state: BoardCanvasState) => void;
   onPastePresentations: (files: readonly File[]) => Promise<void>;
 }
 
-export function useCanvasClipboard({ color, cancel, setCanvasState, onPastePresentations }: Options) {
+export function useCanvasClipboard({ color, cancel, activateTool, onPastePresentations }: Options) {
   const runtime = useBoardRuntime();
   const runInsertion = useBoardInsertion();
   const pasteCount = useRef(0);
@@ -137,13 +137,13 @@ export function useCanvasClipboard({ color, cancel, setCanvasState, onPastePrese
           KeyZ: event.shiftKey ? runtime.board.redo : runtime.board.undo,
           KeyY: runtime.board.redo,
           KeyD: duplicate,
-          KeyP: () => setCanvasState({ mode: BoardCanvasMode.Pencil }),
-          KeyE: () => setCanvasState({ mode: BoardCanvasMode.Eraser }),
-          KeyT: () => setCanvasState({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Text }),
-          KeyS: () => setCanvasState({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Sticker }),
-          KeyR: () => setCanvasState({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Rectangle }),
-          KeyO: () => setCanvasState({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Ellipse }),
-          KeyL: () => setCanvasState({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Line, lineKind: "segment" }),
+          KeyP: () => activateTool({ mode: BoardCanvasMode.Pencil }),
+          KeyE: () => activateTool({ mode: BoardCanvasMode.Eraser }),
+          KeyT: () => activateTool({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Text }),
+          KeyS: () => activateTool({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Sticker }),
+          KeyR: () => activateTool({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Rectangle }),
+          KeyO: () => activateTool({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Ellipse }),
+          KeyL: () => activateTool({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Line, lineKind: "segment" }),
         };
         const command = commands[event.code];
         if (command) { event.preventDefault(); command(); }
@@ -161,7 +161,7 @@ export function useCanvasClipboard({ color, cancel, setCanvasState, onPastePrese
       window.removeEventListener("paste", paste);
       window.removeEventListener("keydown", keyboard);
     };
-  }, [runtime, color, cancel, setCanvasState, duplicate, insertImages, insertLayers, onPastePresentations]);
+  }, [runtime, color, cancel, activateTool, duplicate, insertImages, insertLayers, onPastePresentations]);
 
   return { insertImage };
 }

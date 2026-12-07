@@ -109,7 +109,7 @@ describe("stationary cursor while the board camera moves", () => {
 
   it("extends a marker stroke beneath a stationary cursor and undoes it once", () => {
     const { result } = setup();
-    act(() => result.current.setCanvasState({ mode: BoardCanvasMode.Pencil }));
+    act(() => result.current.activateTool({ mode: BoardCanvasMode.Pencil }));
     act(() => result.current.onPointerDown(pointer(900, 300)));
     cameraRef.current = { x: -50, y: 0, scale: 1 };
     act(() => result.current.refreshPointer(pointer(900, 300)));
@@ -152,7 +152,7 @@ describe("stationary cursor while the board camera moves", () => {
 
   it("refreshes a draft line endpoint and ignores a foreign pointer", () => {
     const { result } = setup();
-    act(() => result.current.setCanvasState({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Line, lineKind: "segment" }));
+    act(() => result.current.activateTool({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Line, lineKind: "segment" }));
     act(() => result.current.onPointerDown(pointer(100, 100)));
     cameraRef.current = { x: -50, y: 0, scale: 1 };
     act(() => result.current.refreshPointer({ ...pointer(200, 100), pointerId: 2 }));

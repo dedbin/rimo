@@ -60,7 +60,7 @@ describe("touch navigation and editing arbitration", () => {
     svg.getBoundingClientRect = () => ({ left: 20, top: 30 }) as DOMRect;
     const { result } = setup();
     const updates = vi.fn(); board.doc.on("update", updates);
-    act(() => result.current.setCanvasState({ mode: BoardCanvasMode.Pencil }));
+    act(() => result.current.activateTool({ mode: BoardCanvasMode.Pencil }));
     act(() => { result.current.onPointerDownCapture(pointer(1, 120, 130)); result.current.onPointerDown(pointer(1, 120, 130)); });
     expect(presence.pencilDraft).not.toBeNull();
     const second = pointer(2, 220, 130);
@@ -77,7 +77,7 @@ describe("touch navigation and editing arbitration", () => {
 
   it("does not resume drawing with the remaining finger, but a fresh touch draws normally", () => {
     const { result } = setup();
-    act(() => result.current.setCanvasState({ mode: BoardCanvasMode.Pencil }));
+    act(() => result.current.activateTool({ mode: BoardCanvasMode.Pencil }));
     act(() => { result.current.onPointerDownCapture(pointer(1, 100, 100)); result.current.onPointerDown(pointer(1, 100, 100)); });
     act(() => result.current.onPointerDownCapture(pointer(2, 200, 100)));
     act(() => result.current.onPointerUp(pointer(2, 200, 100)));
@@ -100,7 +100,7 @@ describe("touch navigation and editing arbitration", () => {
       else if (kind === "resize") result.current.onResizeHandlePointerDown(side.right | side.bottom, initial, pointer(1, 100, 100));
       else if (kind === "endpoint") result.current.onLineEndpointPointerDown(id, "start", pointer(1, 100, 100));
       else {
-        result.current.setCanvasState(kind === "eraser" ? { mode: BoardCanvasMode.Eraser }
+        result.current.activateTool(kind === "eraser" ? { mode: BoardCanvasMode.Eraser }
           : { mode: BoardCanvasMode.Inserting, layerType: LayerType.Rectangle });
         result.current.onPointerDown(pointer(1, 100, 100));
       }
@@ -162,7 +162,7 @@ describe("touch navigation and editing arbitration", () => {
 
   it.each(["cancel", "capture"])("stops navigation on pointer %s and suppresses the remaining fingers", (kind) => {
     const { result } = setup();
-    act(() => result.current.setCanvasState({ mode: BoardCanvasMode.Pencil }));
+    act(() => result.current.activateTool({ mode: BoardCanvasMode.Pencil }));
     act(() => { result.current.onPointerDownCapture(pointer(1, 100, 100)); result.current.onPointerDown(pointer(1, 100, 100)); });
     act(() => result.current.onPointerDownCapture(pointer(2, 200, 100)));
     act(() => {
@@ -181,7 +181,7 @@ describe("touch navigation and editing arbitration", () => {
     act(() => result.current.onPointerDownCapture(pointer(1, 100, 100)));
     act(() => result.current.onPointerDownCapture(pointer(2, 200, 100)));
     act(() => window.dispatchEvent(new Event("blur")));
-    act(() => result.current.setCanvasState({ mode: BoardCanvasMode.Pencil }));
+    act(() => result.current.activateTool({ mode: BoardCanvasMode.Pencil }));
     act(() => { result.current.onPointerDownCapture(pointer(3, 100, 100)); result.current.onPointerDown(pointer(3, 100, 100)); });
     act(() => result.current.onPointerUp(pointer(3, 150, 150)));
     expect(board.getSnapshot().layerIds).toHaveLength(1);
@@ -189,7 +189,7 @@ describe("touch navigation and editing arbitration", () => {
 
   it("does not let a foreign pointer move, release or cancel the active pen", () => {
     const { result } = setup();
-    act(() => result.current.setCanvasState({ mode: BoardCanvasMode.Pencil }));
+    act(() => result.current.activateTool({ mode: BoardCanvasMode.Pencil }));
     act(() => { result.current.onPointerDownCapture(pointer(1, 100, 100, "pen")); result.current.onPointerDown(pointer(1, 100, 100, "pen")); });
     act(() => {
       result.current.onPointerMove(pointer(2, 800, 800, "mouse"));
@@ -215,7 +215,7 @@ describe("touch navigation and editing arbitration", () => {
 
   it("ignores palm contacts while drawing with a stylus", () => {
     const { result } = setup();
-    act(() => result.current.setCanvasState({ mode: BoardCanvasMode.Pencil }));
+    act(() => result.current.activateTool({ mode: BoardCanvasMode.Pencil }));
     act(() => { result.current.onPointerDownCapture(pointer(1, 100, 100, "pen")); result.current.onPointerDown(pointer(1, 100, 100, "pen")); });
     act(() => { result.current.onPointerDownCapture(pointer(2, 500, 500)); result.current.onPointerDownCapture(pointer(3, 600, 600)); });
     act(() => { result.current.onPointerMove(pointer(2, 800, 800)); result.current.onPointerCancel(pointer(2, 800, 800)); });
@@ -235,7 +235,7 @@ describe("touch navigation and editing arbitration", () => {
 
   it("lets a stylus replace an uncommitted touch draft and forgets it on explicit cancel", () => {
     const { result } = setup();
-    act(() => result.current.setCanvasState({ mode: BoardCanvasMode.Pencil }));
+    act(() => result.current.activateTool({ mode: BoardCanvasMode.Pencil }));
     act(() => { result.current.onPointerDownCapture(pointer(1, 100, 100)); result.current.onPointerDown(pointer(1, 100, 100)); });
     act(() => { result.current.onPointerDownCapture(pointer(2, 200, 200, "pen")); result.current.onPointerDown(pointer(2, 200, 200, "pen")); });
     act(() => result.current.onPointerUp(pointer(2, 250, 250, "pen")));
@@ -243,7 +243,7 @@ describe("touch navigation and editing arbitration", () => {
     expect([...board.getSnapshot().layers.values()]).toMatchObject([{ x: 200, y: 200, width: 50, height: 50 }]);
     act(() => { result.current.onPointerDownCapture(pointer(3, 300, 300, "pen")); result.current.onPointerDown(pointer(3, 300, 300, "pen")); });
     act(() => result.current.cancel());
-    act(() => result.current.setCanvasState({ mode: BoardCanvasMode.Pencil }));
+    act(() => result.current.activateTool({ mode: BoardCanvasMode.Pencil }));
     act(() => { result.current.onPointerDownCapture(pointer(4, 400, 400)); result.current.onPointerDown(pointer(4, 400, 400)); });
     act(() => result.current.onPointerUp(pointer(4, 450, 450)));
     expect(board.getSnapshot().layerIds).toHaveLength(2);
@@ -251,14 +251,14 @@ describe("touch navigation and editing arbitration", () => {
 
   it("uses the pencil color and width captured at pointerdown after preferences change", () => {
     const { result, rerender } = setup();
-    act(() => result.current.setCanvasState({ mode: BoardCanvasMode.Pencil }));
+    act(() => result.current.activateTool({ mode: BoardCanvasMode.Pencil }));
     act(() => result.current.onPointerDown(pointer(1, 100, 100, "mouse")));
     rerender({ penColor: { r: 255, g: 0, b: 0 }, penSize: 4 });
     expect(result.current.pencilStyle).toEqual({ color: blue, size: 24 });
     expect(presence).toMatchObject({ penColor: blue, penSize: 24 });
     act(() => result.current.onPointerUp(pointer(1, 140, 150, "mouse")));
     expect([...board.getSnapshot().layers.values()][0]).toMatchObject({ fill: blue, size: 24 });
-    act(() => result.current.setCanvasState({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Rectangle }));
+    act(() => result.current.activateTool({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Rectangle }));
     act(() => result.current.onPointerDown(pointer(1, 500, 500, "mouse")));
     act(() => result.current.onPointerUp(pointer(1, 500, 500, "mouse")));
     expect([...board.getSnapshot().layers.values()][1]).toMatchObject({ fill: black });
