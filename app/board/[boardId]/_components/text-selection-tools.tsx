@@ -13,6 +13,7 @@ import { FontSizePicker } from "./font-size-picker";
 import { FontFamilyPicker } from "./font-family-picker";
 import { useTranslation } from "@/hooks/use-translation";
 import { RichTextToolbar } from "@/components/board-text/toolbar";
+import { useSelectionToolbarPosition } from "../_hooks/use-selection-toolbar-position";
 
 
 
@@ -28,6 +29,7 @@ export const TextSelectionTools = memo(
     const layer = useLayer(selection[0] ?? "");
     const { t } = useTranslation();
     const bounds = useActiveSelectionArea();
+    const { ref, position } = useSelectionToolbarPosition(bounds, camera);
     const deleteLayers = useDeleteLayers();
 
     const moveToBack = () => runtime.board.reorder(selection, "back");
@@ -50,16 +52,12 @@ export const TextSelectionTools = memo(
       return null;
     }
 
-    const x = bounds.x * camera.scale + (bounds.width * camera.scale) / 2 + camera.x;
-    const y = bounds.y * camera.scale + camera.y;
-
     return (
       <div
+        ref={ref}
         data-board-text-toolbar
         className="absolute z-10 px-3 py-2 rounded-xl bg-white shadow-sm border flex flex-wrap items-center select-none gap-2 max-w-[min(90vw,760px)] w-max"
-        style={{
-            transform: `translate(calc(${x}px - 50%), calc(${y - 10 * camera.scale}px - 100%))`,
-        }}
+        style={{ ...position, maxWidth: Math.min(position.maxWidth ?? 760, 760) }}
     >
         <RichTextToolbar id={selection[0]} />
         <ColorDropdown currentColor={currentFill} onChange={setFill} />

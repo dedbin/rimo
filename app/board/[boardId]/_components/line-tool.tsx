@@ -11,10 +11,10 @@ import type { BoardCanvasState, LineKind, LineStrokeStyle } from "@/types/board-
 
 interface LineToolProps {
   canvasState: BoardCanvasState;
-  setCanvasState: (state: BoardCanvasState) => void;
+  activateTool: (state: BoardCanvasState) => void;
 }
 
-export function LineTool({ canvasState, setCanvasState }: LineToolProps) {
+export function LineTool({ canvasState, activateTool }: LineToolProps) {
   const { t } = useTranslation();
   const [remembered, setRemembered] = useState<{ lineKind: LineKind; strokeStyle: LineStrokeStyle }>({ lineKind: "segment", strokeStyle: "solid" });
   const active = canvasState.mode === BoardCanvasMode.Inserting && canvasState.layerType === LayerType.Line;
@@ -24,7 +24,7 @@ export function LineTool({ canvasState, setCanvasState }: LineToolProps) {
   const strokeStyle = active ? canvasState.strokeStyle ?? "solid" : remembered.strokeStyle;
   const activate = (kind: LineKind, style: LineStrokeStyle) => {
     setRemembered({ lineKind: kind, strokeStyle: style });
-    setCanvasState({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Line, lineKind: kind, strokeStyle: style });
+    activateTool({ mode: BoardCanvasMode.Inserting, layerType: LayerType.Line, lineKind: kind, strokeStyle: style });
   };
 
   return <DropdownMenu modal={false}>
